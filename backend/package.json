@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "seed:employees": "node seed-employees.js",
+    "build": "echo 'No build step required for serverless'",
     "test": "node tests/run_all_qa.js"
   },
   "engines": {

@@ -1,18 +1,16 @@
-import { useState, useRef, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { useAuth } from "@/features/auth/authContext";
-import { SidebarTrigger } from "../ui/sidebar";
-import ThemeToggle from "../theme/ThemeToggle";
+import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { AccountMenuContent, UserAvatar } from "@/components/account/AccountMenu";
+import { useCurrentUser } from "@/components/account/useCurrentUser";
+import { ChevronDown, PanelLeftOpen } from "lucide-react";
+import { useSidebar } from "../ui/sidebar";
 import { getRouteDetails } from "@/config/navigation";
-import { HiChevronDown, HiOutlineArrowRightOnRectangle, HiOutlineShieldCheck, HiOutlineUser, } from "react-icons/hi2";
 import { RiDashboardLine, RiCalendarLine, } from "react-icons/ri";
-import { toast } from "sonner";
 
 const TopBar = () => {
-    const { user, logout } = useAuth();
     const { pathname } = useLocation();
-    const [dropdownOpen, setDropdownOpen] = useState(false);
-    const dropdownRef = useRef(null);
+    const { setOpenMobile } = useSidebar();
+    const { name, role, initials } = useCurrentUser();
 
     // Resolve current route details from navigation config
     const routeInfo = getRouteDetails(pathname);
@@ -26,15 +24,7 @@ const TopBar = () => {
         return "Good evening";
     };
 
-    const firstName = user?.name ? user.name.split(" ")[0] : "there";
-    const userInitials = user?.name
-        ? user.name
-            .split(" ")
-            .map((n) => n[0])
-            .join("")
-            .slice(0, 2)
-            .toUpperCase()
-        : "U";
+    const firstName = name.split(" ")[0];
 
     // Formatted current date string
     const currentDate = new Date().toLocaleDateString("en-US", {
@@ -43,52 +33,24 @@ const TopBar = () => {
         month: "short",
     });
 
-    // Close dropdown on click outside or on Escape key
-    useEffect(() => {
-        const handleClickOutside = (event) => {
-            if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-                setDropdownOpen(false);
-            }
-        };
-
-        const handleEscape = (event) => {
-            if (event.key === "Escape") {
-                setDropdownOpen(false);
-            }
-        };
-
-        if (dropdownOpen) {
-            document.addEventListener("mousedown", handleClickOutside);
-            document.addEventListener("keydown", handleEscape);
-        }
-
-        return () => {
-            document.removeEventListener("mousedown", handleClickOutside);
-            document.removeEventListener("keydown", handleEscape);
-        };
-    }, [dropdownOpen]);
-
-    const handleLogout = async () => {
-        try {
-            setDropdownOpen(false);
-            await logout();
-            toast.success("Signed out successfully");
-        } catch (err) {
-            toast.error("Failed to logout", {
-                description: err?.message || "An unexpected error occurred",
-            });
-        }
-    };
-
     const RouteIcon = routeInfo?.icon;
 
     return (
-        <header className="sticky top-0 z-30 flex h-12 w-full items-center justify-between bg-background/95 backdrop-blur-md px-3 sm:px-4 md:px-5 border-b border-border/50 shadow-2xs select-none">
+        <header className="sticky top-0 z-30 flex h-12 w-full items-center justify-between bg-background/95 backdrop-blur-md px-3 sm:px-4 md:px-5 select-none">
             {/* ── LEFT SECTION: Dynamic Route Breadcrumb or Personalized Greeting ── */}
             <div className="flex items-center gap-2.5 min-w-0 mr-2">
+                {/* Mobile only: opens the sidebar drawer. On desktop the sidebar has its own collapse/expand buttons. */}
+                <button
+                    type="button"
+                    onClick={() => setOpenMobile(true)}
+                    aria-label="Open menu"
+                    className="-ml-1 flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-hidden transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 md:hidden"
+                >
+                    <PanelLeftOpen className="size-5" strokeWidth={1.75} />
+                </button>
                 {isDashboard ? (
                     <div className="flex items-center gap-2 min-w-0 leading-tight">
-                        <span className="font-bold text-[15px] sm:text-[17px] tracking-tight bg-gradient-to-r from-pink-400 via-pink-500 to-red-500 bg-clip-text text-transparent truncate">
+                        <span className="font-bold text-[15px] sm:text-[17px] tracking-tight text-foreground truncate">
                             {getGreeting()}, {firstName}
                         </span>
                     </div>
@@ -143,101 +105,36 @@ const TopBar = () => {
                 )}
             </div>
 
-            {/* ── RIGHT SECTION: Date Pill, Theme Toggle & User Profile ── */}
+            {/* ── RIGHT SECTION: Date Pill & User Profile ── */}
             <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
                 {/* Current Date Pill */}
                 <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted/30 border border-border/40 text-xs font-medium text-muted-foreground">
-                    <RiCalendarLine className="size-3.5 text-pink-500" />
+                    <RiCalendarLine className="size-3.5 text-muted-foreground" />
                     <span className="text-[11px]">{currentDate}</span>
                 </div>
 
-                {/* Theme Toggle */}
-                <ThemeToggle />
+                {/* Account menu — same menu as the sidebar footer */}
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <button
+                            type="button"
+                            aria-label={`Account menu for ${name}`}
+                            className="group flex h-9 cursor-pointer items-center gap-2 rounded-lg p-1 outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-muted sm:pr-2"
+                        >
+                            <UserAvatar initials={initials} className="size-7 text-[11px]" />
+                            <span className="hidden min-w-0 flex-col text-left leading-tight sm:flex">
+                                <span className="max-w-36 truncate text-[13px] font-semibold text-foreground">{name}</span>
+                                <span className="truncate text-[11px] text-muted-foreground">{role}</span>
+                            </span>
+                            <ChevronDown
+                                className="hidden size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180 sm:block"
+                                strokeWidth={2}
+                            />
+                        </button>
+                    </DropdownMenuTrigger>
+                    <AccountMenuContent side="bottom" align="end" sideOffset={8} />
+                </DropdownMenu>
 
-                {/* Vertical Divider */}
-                <div className="h-5 w-px bg-border/70 hidden sm:block" />
-
-                {/* User Profile Dropdown Trigger */}
-                <div className="relative" ref={dropdownRef}>
-                    <button
-                        type="button"
-                        onClick={() => setDropdownOpen((prev) => !prev)}
-                        className={`group flex items-center gap-2 p-1 sm:px-2 sm:py-1 rounded-lg border transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring ${dropdownOpen
-                            ? "bg-muted/80 border-border shadow-xs"
-                            : "border-transparent hover:bg-muted/50 hover:border-border/60"
-                            }`}
-                        aria-expanded={dropdownOpen}
-                        aria-haspopup="true"
-                    >
-                        {/* Avatar Badge with User Initial */}
-                        <div className="size-7.5 sm:size-8 rounded-lg bg-gradient-to-br from-rose-500/20 via-pink-500/15 to-red-500/20 text-rose-600 dark:text-rose-400 font-bold border border-rose-500/30 flex items-center justify-center text-xs shadow-2xs shrink-0">
-                            {userInitials}
-                        </div>
-
-                        {/* Name and Role (Hidden on mobile) */}
-                        <div className="hidden sm:flex flex-col text-left min-w-0 leading-tight">
-                            <p className="text-xs sm:text-sm font-semibold text-foreground truncate max-w-[110px] md:max-w-[140px]">
-                                {user?.name || "Account"}
-                            </p>
-                            <p className="text-[10px] text-muted-foreground capitalize font-medium truncate">
-                                {user?.role || "Member"}
-                            </p>
-                        </div>
-
-                        {/* Chevron Indicator */}
-                        <HiChevronDown
-                            className={`size-3 text-muted-foreground transition-transform duration-200 group-hover:text-foreground shrink-0 ${dropdownOpen ? "rotate-180 text-foreground" : ""
-                                }`}
-                        />
-                    </button>
-
-                    {/* Dropdown Menu Modal */}
-                    {dropdownOpen && (
-                        <div className="absolute right-0 top-full mt-2 w-60 rounded-xl border border-border/80 bg-card p-1.5 shadow-xl shadow-black/10 dark:shadow-black/30 backdrop-blur-md z-50 animate-in fade-in-50 zoom-in-95 duration-150">
-                            {/* User Info Header */}
-                            <div className="px-3 py-2.5 border-b border-border/60">
-                                <p className="text-xs text-muted-foreground font-medium">Signed in as</p>
-                                <p className="text-sm font-semibold text-foreground truncate mt-0.5">
-                                    {user?.name || "Enterprise User"}
-                                </p>
-                                <p className="text-xs text-muted-foreground truncate">
-                                    {user?.email || "user@enterprise.com"}
-                                </p>
-                                {user?.role && (
-                                    <div className="mt-1.5">
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 uppercase tracking-wide">
-                                            <HiOutlineShieldCheck className="size-3" />
-                                            {user.role}
-                                        </span>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Dropdown Actions */}
-                            <div className="p-1 space-y-0.5">
-                                <div className="flex items-center gap-2.5 px-2.5 py-1.5 text-xs text-muted-foreground">
-                                    <HiOutlineUser className="size-4" />
-                                    <span className="truncate">Profile & Workspace</span>
-                                </div>
-
-                                <div className="my-1 border-t border-border/50" />
-
-                                {/* Logout Button */}
-                                <button
-                                    type="button"
-                                    onClick={handleLogout}
-                                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 dark:hover:bg-red-500/15 transition-colors cursor-pointer text-left"
-                                >
-                                    <HiOutlineArrowRightOnRectangle className="size-4 shrink-0" />
-                                    <span>Log out</span>
-                                </button>
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* Sidebar Collapse/Expand Toggle */}
-                <SidebarTrigger className="ml-0.5" />
             </div>
         </header>
     );

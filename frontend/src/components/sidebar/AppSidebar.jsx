@@ -1,22 +1,14 @@
-import { Sidebar, useSidebar } from "@/components/ui/sidebar";
+import { Sidebar } from "@/components/ui/sidebar";
 import Header from "./Header";
+import QuickActions from "./QuickActions";
 import Content from "./Content";
 import Footer from "./Footer";
 
 const AppSidebar = () => {
-    const { state, setOpen, isMobile } = useSidebar();
-    const handleSidebarClick = () => {
-        if (state === "collapsed" && !isMobile) {
-            setOpen(true);
-        }
-    };
     return (
-        <Sidebar
-            collapsible="icon"
-            onClick={handleSidebarClick}
-            className={`${state === "collapsed" ? "cursor-pointer" : ""}`}
-        >
+        <Sidebar collapsible="icon" className="border-sidebar-border">
             <Header />
+            <QuickActions />
             <Content />
             <Footer />
         </Sidebar>

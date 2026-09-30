@@ -1,8 +1,7 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
-    HiOutlineArrowUpCircle,
     HiOutlineCurrencyRupee,
     HiOutlineUserGroup,
     HiOutlineBuildingOffice2,
@@ -18,9 +17,21 @@ import { CgSpinner } from "react-icons/cg";
 
 import AgGridTable from "@/components/reusables/AgGridTable";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
+import { formatINR } from "@/utils/format";
+import PageHeader from "@/components/page/PageHeader";
 import { useAccount } from "../accountContext";
 import { useCustomer } from "@/features/customer/customerContext";
 import { exportToExcel } from "@/utils/excelExport";
+import { formatDateToISO } from "@/utils/dateUtils";
+
+// Dues filter buttons, as labelled on the page
+const DUES_FILTER_LABELS = {
+    all_dues: "All pending dues",
+    farmers_due: "Farmers with dues",
+    parties_due: "Parties with dues",
+    all_customers: "All customers",
+};
 
 export const Payable = () => {
     const navigate = useNavigate();
@@ -29,6 +40,7 @@ export const Payable = () => {
 
     const [typeFilter, setTypeFilter] = useState("all_dues"); // "all_dues" | "farmers_due" | "parties_due" | "all_customers"
     const [isExporting, setIsExporting] = useState(false);
+    const gridRef = useRef(null);
 
     // Refresh all data
     const handleRefresh = useCallback(async () => {
@@ -97,38 +109,66 @@ export const Payable = () => {
         return customers.filter((c) => Number(c.payableAmount || 0) > 0);
     }, [customers, typeFilter]);
 
-    // Export Payables to Excel
+    // Export Payables to Excel — exactly what the table shows (dues filter + search, column filters, sort)
     const handleExportExcel = useCallback(async () => {
-        if (!rowData || rowData.length === 0) {
+        const visibleRows = gridRef.current?.getVisibleRows?.() ?? rowData;
+        if (!visibleRows || visibleRows.length === 0) {
             toast.error("No payable records to export");
             return;
         }
 
         setIsExporting(true);
         try {
-            const exportData = rowData.map((c, idx) => {
+            const exportData = visibleRows.map((c, idx) => {
                 const isFarmer = c.customerType === "Farmer";
                 return {
-                    "Sr. No": idx + 1,
-                    "Customer Type": c.customerType,
-                    Name: isFarmer ? c.farmerName : c.companyName,
-                    "Owner / Contact Person": isFarmer ? "-" : c.ownerName || "-",
-                    "Contact Number": c.contact,
-                    "Payable Due (INR)": Number(c.payableAmount || 0).toFixed(2),
-                    GSTIN: c.gstin || "-",
-                    Address: c.address || "-",
-                    Status: c.isActive ? "Active" : "Inactive",
+                    sr: idx + 1,
+                    customerType: c.customerType,
+                    name: isFarmer ? c.farmerName : c.companyName,
+                    owner: isFarmer ? "" : c.ownerName || "",
+                    contact: c.contact,
+                    due: Number(c.payableAmount || 0),
+                    gstin: c.gstin || "",
+                    address: c.address || "",
+                    status: c.isActive ? "Active" : "Inactive",
                 };
             });
 
-            await exportToExcel(exportData, `Payables_Statement_${new Date().toISOString().split("T")[0]}`);
+            await exportToExcel({
+                data: exportData,
+                columns: [
+                    { header: "#", key: "sr", type: "index" },
+                    { header: "Customer Type", key: "customerType" },
+                    { header: "Name", key: "name" },
+                    { header: "Owner / Contact Person", key: "owner" },
+                    { header: "Contact Number", key: "contact" },
+                    {
+                        header: "Payable Due (₹)",
+                        key: "due",
+                        type: "currency",
+                        total: true,
+                        tone: (value) => (Number(value) > 0 ? "danger" : undefined),
+                    },
+                    { header: "GSTIN", key: "gstin" },
+                    { header: "Address", key: "address", width: 36 },
+                    { header: "Status", key: "status", tone: (value) => (value === "Active" ? "success" : "neutral") },
+                ],
+                fileName: `Payables_Statement_${formatDateToISO(new Date())}`,
+                sheetName: "Payables",
+                title: "Payables Statement",
+                filters: [
+                    { label: "Showing", value: DUES_FILTER_LABELS[typeFilter] },
+                    { label: "As of", value: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) },
+                    { label: "Search", value: gridRef.current?.getSearchText?.() },
+                ],
+            });
             toast.success("Payables exported successfully");
         } catch (err) {
             toast.error("Export failed", { description: err.message });
         } finally {
             setIsExporting(false);
         }
-    }, [rowData]);
+    }, [rowData, typeFilter]);
 
     // Handle Quick Payment Disbursal -> Redirect to Transaction page with customer prefilled
     const handlePayCustomer = (customer) => {
@@ -168,7 +208,7 @@ export const Payable = () => {
                                 type="button"
                                 size="sm"
                                 onClick={() => handlePayCustomer(cust)}
-                                className="h-8 px-3 gap-1.5 text-[11px] font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
+                                className="h-8 px-3 gap-1.5 text-[11px] font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
                                 title="Disburse payment / Record Debit"
                             >
                                 <HiOutlinePlus className="w-3.5 h-3.5" />
@@ -309,136 +349,59 @@ export const Payable = () => {
     const isLoading = isAccountLoading || isCustomersLoading;
 
     return (
-        <div className="w-full space-y-4">
-            {/* Page Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border/80 rounded-2xl p-4 sm:p-5 shadow-xs">
-                <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                        <div className="size-9 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center">
-                            <HiOutlineArrowUpCircle className="size-5" />
-                        </div>
-                        <div>
-                            <h1 className="text-xl font-bold text-foreground tracking-tight">Payables</h1>
-                            <p className="text-xs text-muted-foreground">
-                                Manage business liabilities, vendor disbursements, and payments owed to farmers and suppliers.
-                            </p>
-                        </div>
-                    </div>
-                </div>
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Payables"
+                description="Manage business liabilities, vendor disbursements, and payments owed to farmers and suppliers."
+                actions={
+                    <>
+                        <Button type="button" variant="outline" onClick={handleRefresh} disabled={isLoading} className="cursor-pointer">
+                            <HiOutlineArrowPath className={isLoading ? "animate-spin" : ""} />
+                            <span>Refresh</span>
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={() => navigate("/accounts/transactions?tab=add&type=Debit")}
+                            className="cursor-pointer"
+                        >
+                            <HiOutlinePlus />
+                            <span>Record Payment (Debit)</span>
+                        </Button>
+                    </>
+                }
+            />
 
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleRefresh}
-                        disabled={isLoading}
-                        className="h-9 px-3 gap-1.5 text-xs font-semibold cursor-pointer rounded-lg border-border/80 shadow-xs"
-                    >
-                        <HiOutlineArrowPath className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
-                        <span>Refresh</span>
-                    </Button>
-
-                    <Button
-                        type="button"
-                        onClick={() => navigate("/accounts/transactions?tab=add&type=Debit")}
-                        className="h-9 px-4 gap-1.5 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
-                    >
-                        <HiOutlinePlus className="w-4 h-4" />
-                        <span>Record Payment (Debit)</span>
-                    </Button>
-                </div>
-            </div>
-
-            {/* PAYABLE KPI METRIC CARDS */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 lg:gap-4">
-                {/* 1. Total Payable */}
-                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex items-center justify-between group hover:border-rose-500/40 transition-colors">
-                    <div className="space-y-1 min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Total Payable
-                        </p>
-                        <p className="text-2xl font-bold text-rose-600 dark:text-rose-400 tracking-tight truncate">
-                            ₹{stats.totalPayable.toLocaleString("en-IN", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                            })}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                            Across {stats.totalCreditors} creditor accounts
-                        </p>
-                    </div>
-                    <div className="size-11 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-                        <HiOutlineCurrencyRupee className="size-6" />
-                    </div>
-                </div>
-
-                {/* 2. Farmer Payables */}
-                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex items-center justify-between group hover:border-emerald-500/40 transition-colors">
-                    <div className="space-y-1 min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Farmer Payables
-                        </p>
-                        <p className="text-xl font-bold text-foreground tracking-tight truncate">
-                            ₹{stats.farmerPayable.toLocaleString("en-IN", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                            })}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                            {stats.farmersCount} Farmers awaiting payments
-                        </p>
-                    </div>
-                    <div className="size-11 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                        <HiOutlineUser className="size-5" />
-                    </div>
-                </div>
-
-                {/* 3. Party Payables */}
-                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex items-center justify-between group hover:border-blue-500/40 transition-colors">
-                    <div className="space-y-1 min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Party / Vendor Payables
-                        </p>
-                        <p className="text-xl font-bold text-foreground tracking-tight truncate">
-                            ₹{stats.partyPayable.toLocaleString("en-IN", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                            })}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                            {stats.partiesCount} Commercial suppliers
-                        </p>
-                    </div>
-                    <div className="size-11 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                        <HiOutlineBuildingOffice2 className="size-5" />
-                    </div>
-                </div>
-
-                {/* 4. Top Creditor */}
-                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex items-center justify-between group hover:border-indigo-500/40 transition-colors">
-                    <div className="space-y-1 min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Highest Creditor
-                        </p>
-                        <p className="text-sm font-bold text-foreground truncate">
-                            {stats.maxCreditor
-                                ? stats.maxCreditor.customerType === "Farmer"
-                                    ? stats.maxCreditor.farmerName
-                                    : stats.maxCreditor.companyName
-                                : "None"}
-                        </p>
-                        <p className="text-[12px] font-bold text-rose-600 dark:text-rose-400 truncate">
-                            {stats.maxCreditor
-                                ? `${Number(stats.maxCreditor.payableAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
-                                : "0.00"}
-                        </p>
-                    </div>
-                    <div className="size-11 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                        <HiOutlineUserGroup className="size-5" />
-                    </div>
-                </div>
-            </div>
+            <StatGrid>
+                <StatCard
+                    label="Total Payable"
+                    value={formatINR(stats.totalPayable)}
+                    caption={`Across ${stats.totalCreditors} creditor accounts`}
+                    icon={HiOutlineCurrencyRupee}
+                    tone="danger"
+                    highlight
+                />
+                <StatCard
+                    label="Farmer Payables"
+                    value={formatINR(stats.farmerPayable)}
+                    caption={`${stats.farmersCount} farmers awaiting payment`}
+                    icon={HiOutlineUser}
+                    tone="info"
+                />
+                <StatCard
+                    label="Party / Vendor Payables"
+                    value={formatINR(stats.partyPayable)}
+                    caption={`${stats.partiesCount} commercial suppliers`}
+                    icon={HiOutlineBuildingOffice2}
+                    tone="purple"
+                />
+                <StatCard
+                    label="Highest Creditor"
+                    value={stats.maxCreditor ? (stats.maxCreditor.customerType === "Farmer" ? stats.maxCreditor.farmerName : stats.maxCreditor.companyName) : "None"}
+                    caption={formatINR(stats.maxCreditor?.payableAmount)}
+                    icon={HiOutlineUserGroup}
+                    tone="neutral"
+                />
+            </StatGrid>
 
             {/* Filter Selector & Table */}
             <div className="space-y-3">
@@ -490,6 +453,7 @@ export const Payable = () => {
 
                 {/* AG Grid Table for Payables */}
                 <AgGridTable
+                    ref={gridRef}
                     rowData={rowData}
                     columnDefs={columnDefs}
                     isLoading={isLoading}

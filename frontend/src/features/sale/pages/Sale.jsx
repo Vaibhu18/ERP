@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useForm, Controller, useFieldArray, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -11,13 +11,10 @@ import {
     HiOutlineTrash,
     HiOutlineCheck,
     HiOutlineArrowLeft,
-    HiOutlineUser,
-    HiOutlineCreditCard,
     HiOutlineCurrencyRupee,
     HiOutlineMapPin,
     HiOutlinePhone,
     HiOutlineEye,
-    HiOutlineShoppingBag,
     HiOutlineInformationCircle,
     HiOutlineCheckCircle,
     HiOutlineClock,
@@ -27,12 +24,14 @@ import { CgSpinner } from "react-icons/cg";
 
 import AgGridTable from "@/components/reusables/AgGridTable";
 import DateFilter from "@/components/reusables/DateFilter";
+import FilterBar, { FilterSelect } from "@/components/page/FilterBar";
+import { PAYMENT_STATUS_OPTIONS, optionLabel } from "@/config/filters";
 import { useSale } from "../saleContext";
 import { useAuth } from "@/features/auth/authContext";
 import { customerService } from "@/features/customer/customer.service";
 import { productService } from "@/features/production/product.service";
 import { productionService } from "@/features/production/production.service";
-import { exportToExcel } from "@/utils/excelExport";
+import { exportToExcel, describeDateRange } from "@/utils/excelExport";
 import { errorFormatter } from "@/utils/errorFormatter";
 import { formatDateToISO } from "@/utils/dateUtils";
 import { sellSchema } from "@/validations/sell.schema";
@@ -40,6 +39,13 @@ import { PAYMENT_MODES } from "@/validations/constants";
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
+import { formatINR } from "@/utils/format";
+import { Textarea } from "@/components/ui/textarea";
+import PageHeader from "@/components/page/PageHeader";
+import PageTabs from "@/components/page/PageTabs";
+import { FormHeader, FormSection, FormActions } from "@/components/form/FormLayout";
+import { FormLabel, FieldError } from "@/components/form/Field";
 import {
     Select,
     SelectContent,
@@ -106,79 +112,38 @@ const SaleKpiCards = ({ sells = [] }) => {
     }, [sells]);
 
     return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {/* 1. Total Invoices */}
-            <div className="bg-card border border-border/80 rounded-xl p-4 shadow-2xs flex items-center justify-between">
-                <div>
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                        Total Invoices
-                    </span>
-                    <h3 className="text-xl font-bold text-foreground mt-0.5">
-                        {stats.totalCount}
-                    </h3>
-                    <p className="text-[11px] text-muted-foreground mt-1">
-                        Across selected range
-                    </p>
-                </div>
-                <div className="size-10 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
-                    <HiOutlineReceiptPercent className="size-5" />
-                </div>
-            </div>
-
-            {/* 2. Total Gross Sales */}
-            <div className="bg-card border border-border/80 rounded-xl p-4 shadow-2xs flex items-center justify-between">
-                <div>
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                        Total Sales
-                    </span>
-                    <h3 className="text-xl font-bold text-foreground mt-0.5">
-                        ₹{stats.totalRevenue.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </h3>
-                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 font-medium">
-                        Gross billed volume
-                    </p>
-                </div>
-                <div className="size-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0">
-                    <HiOutlineCurrencyRupee className="size-5" />
-                </div>
-            </div>
-
-            {/* 3. Paid Collections */}
-            <div className="bg-card border border-border/80 rounded-xl p-4 shadow-2xs flex items-center justify-between">
-                <div>
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                        Settled & Paid
-                    </span>
-                    <h3 className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                        ₹{stats.paidAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </h3>
-                    <p className="text-[11px] text-muted-foreground mt-1">
-                        {stats.paidCount} paid invoices
-                    </p>
-                </div>
-                <div className="size-10 rounded-xl bg-teal-500/10 border border-teal-500/20 text-teal-600 flex items-center justify-center shrink-0">
-                    <HiOutlineCheckCircle className="size-5" />
-                </div>
-            </div>
-
-            {/* 4. Unpaid / Credit Receivables */}
-            <div className="bg-card border border-border/80 rounded-xl p-4 shadow-2xs flex items-center justify-between">
-                <div>
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                        Pending / Credit
-                    </span>
-                    <h3 className="text-xl font-bold text-rose-600 dark:text-rose-400 mt-0.5">
-                        ₹{stats.unpaidAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </h3>
-                    <p className="text-[11px] text-rose-500 font-medium mt-1">
-                        {stats.unpaidCount} credit invoices
-                    </p>
-                </div>
-                <div className="size-10 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 flex items-center justify-center shrink-0">
-                    <HiOutlineClock className="size-5" />
-                </div>
-            </div>
-        </div>
+        <StatGrid>
+            <StatCard
+                label="Total Invoices"
+                value={stats.totalCount}
+                caption="Across selected range"
+                icon={HiOutlineReceiptPercent}
+                tone="brand"
+            />
+            <StatCard
+                label="Total Sales"
+                value={formatINR(stats.totalRevenue)}
+                caption="Gross billed volume"
+                icon={HiOutlineCurrencyRupee}
+                tone="purple"
+            />
+            <StatCard
+                label="Settled & Paid"
+                value={formatINR(stats.paidAmount)}
+                caption={`${stats.paidCount} paid invoices`}
+                icon={HiOutlineCheckCircle}
+                tone="success"
+                highlight
+            />
+            <StatCard
+                label="Pending / Credit"
+                value={formatINR(stats.unpaidAmount)}
+                caption={`${stats.unpaidCount} credit invoices`}
+                icon={HiOutlineClock}
+                tone="danger"
+                highlight
+            />
+        </StatGrid>
     );
 };
 
@@ -186,7 +151,7 @@ const SaleKpiCards = ({ sells = [] }) => {
 // TAB 1: INVOICES LIST (AG GRID TABLE - STYLED SAME AS EMPLOYEE TABLE)
 // Order: Checkbox, # (Sr.), Actions, Bill ID, Date, Customer, Products, Discount, Total, Payment Status
 // =========================================================================
-const InvoicesList = ({ onAddNew, onEditInvoice, onViewInvoice }) => {
+const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
     const { sells, isLoading, getSells, deleteSell, dateRange, setDateRange } = useSale();
     const { user } = useAuth();
 
@@ -194,6 +159,7 @@ const InvoicesList = ({ onAddNew, onEditInvoice, onViewInvoice }) => {
     const [isDeleting, setIsDeleting] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
     const [statusFilter, setStatusFilter] = useState("ALL"); // ALL | PAID | UNPAID
+    const gridRef = useRef(null);
 
     // Filtered sells based on status
     const filteredSells = useMemo(() => {
@@ -222,13 +188,15 @@ const InvoicesList = ({ onAddNew, onEditInvoice, onViewInvoice }) => {
 
     // Export to Excel
     const handleExport = async () => {
-        if (!sells.length) {
+        // Exactly what the table shows: status filter + table search, column filters and sort
+        const visibleSells = gridRef.current?.getVisibleRows?.() ?? filteredSells;
+        if (!visibleSells.length) {
             toast.info("No invoice records to export.");
             return;
         }
         setIsExporting(true);
         try {
-            const exportData = sells.map((s, idx) => {
+            const exportData = visibleSells.map((s, idx) => {
                 const customer = s.custId || {};
                 const custName =
                     customer.customerType === "Party"
@@ -246,36 +214,45 @@ const InvoicesList = ({ onAddNew, onEditInvoice, onViewInvoice }) => {
                 return {
                     sr: idx + 1,
                     billId: String(s._id || "").slice(-8).toUpperCase(),
-                    date: s.date ? new Date(s.date).toLocaleDateString("en-IN") : "",
+                    date: s.date,
                     customer: custName,
-                    customerType: customer.customerType || "Customer",
-                    contact: customer.contact || "N/A",
+                    customerType: customer.customerType || "",
+                    contact: customer.contact || "",
                     items: itemsSummary,
-                    discount: Number(s.discount || 0).toFixed(2),
-                    totalAmount: Number(s.totalAmount || 0).toFixed(2),
+                    discount: Number(s.discount || 0),
+                    totalAmount: Number(s.totalAmount || 0),
                     status: s.isPaid ? `Paid (${s.transactionMode || "Cash"})` : "Unpaid / Credit",
-                    createdBy: s.createdBy?.name || "N/A",
+                    createdBy: s.createdBy?.name || "",
                 };
             });
 
             await exportToExcel({
                 data: exportData,
                 columns: [
-                    { header: "#", key: "sr", width: 8 },
-                    { header: "Bill ID", key: "billId", width: 14 },
-                    { header: "Date", key: "date", width: 14 },
-                    { header: "Customer Name", key: "customer", width: 25 },
-                    { header: "Customer Type", key: "customerType", width: 16 },
-                    { header: "Contact", key: "contact", width: 16 },
-                    { header: "Line Items", key: "items", width: 35 },
-                    { header: "Discount (₹)", key: "discount", width: 14 },
-                    { header: "Grand Total (₹)", key: "totalAmount", width: 16 },
-                    { header: "Payment Status", key: "status", width: 18 },
-                    { header: "Billed By", key: "createdBy", width: 18 },
+                    { header: "#", key: "sr", type: "index" },
+                    { header: "Bill ID", key: "billId" },
+                    { header: "Date", key: "date", type: "date" },
+                    { header: "Customer", key: "customer" },
+                    { header: "Customer Type", key: "customerType" },
+                    { header: "Contact", key: "contact" },
+                    { header: "Line Items", key: "items", width: 40 },
+                    { header: "Discount (₹)", key: "discount", type: "currency", total: true },
+                    { header: "Grand Total (₹)", key: "totalAmount", type: "currency", total: true },
+                    {
+                        header: "Payment Status",
+                        key: "status",
+                        tone: (value) => (String(value).startsWith("Paid") ? "success" : "danger"),
+                    },
+                    { header: "Billed By", key: "createdBy" },
                 ],
-                fileName: `Sales_Invoices_${dateRange.startDate}_to_${dateRange.endDate}.xlsx`,
+                fileName: `Sales_Invoices_${dateRange.startDate}_to_${dateRange.endDate}`,
                 sheetName: "Sales Invoices",
-                title: `SWARA ENTERPRISES - SALES INVOICES DIRECTORY (${dateRange.startDate} to ${dateRange.endDate})`,
+                title: "Sales Invoices",
+                filters: [
+                    { label: "Period", value: describeDateRange(dateRange.startDate, dateRange.endDate) },
+                    { label: "Status", value: optionLabel(PAYMENT_STATUS_OPTIONS, statusFilter) },
+                    { label: "Search", value: gridRef.current?.getSearchText?.() },
+                ],
             });
             toast.success("Excel sheet generated successfully!");
         } catch (err) {
@@ -543,38 +520,21 @@ const InvoicesList = ({ onAddNew, onEditInvoice, onViewInvoice }) => {
             {/* KPI Cards */}
             <SaleKpiCards sells={sells} />
 
-            {/* Filter Bar: Date Range + Status Filter */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-border/70 bg-card/60">
-                <div className="flex flex-wrap items-center gap-2.5">
-                    <DateFilter
-                        value={dateRange}
-                        onChange={(newRange) => {
-                            setDateRange(newRange);
-                            getSells(newRange);
-                        }}
-                    />
-
-                    <Select value={statusFilter} onValueChange={setStatusFilter}>
-                        <SelectTrigger className="h-9 text-xs font-semibold bg-card border-border/80 rounded-lg min-w-[130px]">
-                            <SelectValue placeholder="Status" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-xl border-border/80">
-                            <SelectItem value="ALL" className="text-xs py-1.5 cursor-pointer">
-                                All Invoices
-                            </SelectItem>
-                            <SelectItem value="PAID" className="text-xs py-1.5 cursor-pointer text-emerald-600 font-semibold">
-                                Paid Only
-                            </SelectItem>
-                            <SelectItem value="UNPAID" className="text-xs py-1.5 cursor-pointer text-red-600 font-semibold">
-                                Unpaid / Credit
-                            </SelectItem>
-                        </SelectContent>
-                    </Select>
-                </div>
-            </div>
+            <FilterBar>
+                <DateFilter
+                    className="contents"
+                    value={dateRange}
+                    onChange={(newRange) => {
+                        setDateRange(newRange);
+                        getSells(newRange);
+                    }}
+                />
+                <FilterSelect label="Payment status" value={statusFilter} onChange={setStatusFilter} options={PAYMENT_STATUS_OPTIONS} />
+            </FilterBar>
 
             {/* Invoices Table with integrated Toolbar - EXACT SAME AS EMPLOYEE TABLE */}
             <AgGridTable
+                ref={gridRef}
                 rowData={filteredSells}
                 columnDefs={columnDefs}
                 isLoading={isLoading}
@@ -607,7 +567,7 @@ const InvoicesList = ({ onAddNew, onEditInvoice, onViewInvoice }) => {
                                 variant="outline"
                                 size="sm"
                                 onClick={handleExport}
-                                disabled={isExporting || sells.length === 0}
+                                disabled={isExporting || filteredSells.length === 0}
                                 className="h-9 px-3 gap-1.5 text-xs font-semibold cursor-pointer justify-center rounded-lg border-border/80 shadow-xs"
                                 title="Export to Excel Spreadsheet"
                             >
@@ -620,15 +580,6 @@ const InvoicesList = ({ onAddNew, onEditInvoice, onViewInvoice }) => {
                             </Button>
                         </div>
 
-                        <Button
-                            type="button"
-                            size="sm"
-                            onClick={onAddNew}
-                            className="h-9 px-4 gap-1.5 text-xs font-semibold bg-gradient-to-r from-emerald-600 via-teal-600 to-green-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
-                        >
-                            <HiOutlinePlus className="w-4 h-4" />
-                            <span>Add Invoice</span>
-                        </Button>
                     </div>
                 }
             />
@@ -1020,69 +971,55 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
     }
 
     return (
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 pb-8" noValidate>
-            {/* Form Banner Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-border/70 bg-card/60">
-                <div>
-                    <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                        <span>{isEditMode ? "Edit Sale Invoice" : "Generate Sale Invoice"}</span>
-                        {isEditMode && (
-                            <span className="font-mono text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-md">
-                                #{String(editingSell?._id || "").slice(-8).toUpperCase()}
-                            </span>
-                        )}
-                    </h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                        {isEditMode
-                            ? "Modify line items, quantities, and discount (allowed within 48h of bill generation)."
-                            : "Add line items, deduct store inventory in real-time, and settle customer ledger balances."}
-                    </p>
-                </div>
-                <div className="flex items-center gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={onCancel}
-                        className="h-8 px-3 text-xs gap-1.5 cursor-pointer"
-                    >
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pb-8" noValidate>
+            <FormHeader
+                title={isEditMode ? "Edit Sale Invoice" : "Generate Sale Invoice"}
+                badge={
+                    isEditMode && (
+                        <span className="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-xs font-semibold text-primary">
+                            #{String(editingSell?._id || "").slice(-8).toUpperCase()}
+                        </span>
+                    )
+                }
+                description={
+                    isEditMode
+                        ? "Modify line items, quantities, and discount (allowed within 48h of bill generation)."
+                        : "Add line items, deduct store inventory in real-time, and settle customer ledger balances."
+                }
+                actions={
+                    <Button type="button" variant="outline" size="sm" onClick={onCancel} className="cursor-pointer">
                         <HiOutlineArrowLeft className="size-3.5" />
                         <span>Cancel & Back</span>
                     </Button>
-                </div>
-            </div>
+                }
+            />
 
-            {/* SECTION 1: Customer & Invoice Details */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-2xs space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-foreground border-b border-border/50 pb-2.5">
-                    <HiOutlineUser className="size-4 text-primary" />
-                    <span>Customer & Billing Information</span>
-                </div>
+            <FormSection title="Customer & Billing Information">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {/* Invoice Date */}
                     <div>
-                        <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Invoice Date <span className="text-rose-500">*</span>
-                        </label>
+                        <FormLabel required>
+                            Invoice Date
+                        </FormLabel>
                         <Input
                             type="date"
                             max={formatDateToISO(new Date())}
                             {...register("date")}
-                            className={errors.date ? "border-rose-500 focus-visible:ring-rose-500/20" : ""}
+                            className={errors.date ? "border-destructive focus-visible:ring-destructive/20" : ""}
                         />
                         {errors.date && (
-                            <p className="mt-1 text-xs font-medium text-rose-600 dark:text-rose-400">
+                            <FieldError>
                                 {errors.date.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
 
                     {/* Customer Selection */}
                     <div className="sm:col-span-2">
-                        <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Customer / Client <span className="text-rose-500">*</span>
-                        </label>
+                        <FormLabel required>
+                            Customer / Client
+                        </FormLabel>
                         <Controller
                             name="custId"
                             control={control}
@@ -1097,14 +1034,14 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                                     placeholder="Search customer by name or contact..."
                                     searchPlaceholder="Type customer name..."
                                     emptyText="No customer matching search."
-                                    className={errors.custId ? "border-rose-500" : ""}
+                                    className={errors.custId ? "border-destructive" : ""}
                                 />
                             )}
                         />
                         {errors.custId && (
-                            <p className="mt-1 text-xs font-medium text-rose-600 dark:text-rose-400">
+                            <FieldError>
                                 {errors.custId.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
                 </div>
@@ -1156,28 +1093,17 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                         </div>
                     </div>
                 )}
-            </div>
+            </FormSection>
 
-            {/* SECTION 2: Products & Line Items */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between border-b border-border/50 pb-2.5">
-                    <div className="flex items-center gap-2 text-sm font-bold text-foreground">
-                        <HiOutlineShoppingBag className="size-4 text-primary" />
-                        <span>Product Line Items</span>
-                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                            {fields.length} {fields.length === 1 ? "Product" : "Products"}
-                        </span>
-                    </div>
-
-                    <div className="text-xs text-muted-foreground hidden sm:block">
-                        Line totals and subtotal calculate automatically as you type
-                    </div>
-                </div>
+            <FormSection
+                title={`Product Line Items · ${fields.length} ${fields.length === 1 ? "Product" : "Products"}`}
+                description="Line totals and subtotal calculate automatically as you type."
+            >
 
                 {errors.products?.root && (
-                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                    <FieldError className="mt-0">
                         {errors.products.root.message}
-                    </p>
+                    </FieldError>
                 )}
 
                 {/* Line Items Cards / Rows */}
@@ -1233,9 +1159,9 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-start">
                                     {/* Product Dropdown */}
                                     <div className="lg:col-span-2">
-                                        <label className="block text-[11px] font-semibold text-foreground/80 mb-1">
-                                            Select Product <span className="text-rose-500">*</span>
-                                        </label>
+                                        <FormLabel required>
+                                            Select Product
+                                        </FormLabel>
                                         <Controller
                                             name={`products.${index}.productId`}
                                             control={control}
@@ -1247,14 +1173,14 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                                                     placeholder="Search product..."
                                                     searchPlaceholder="Product name..."
                                                     emptyText="No products found."
-                                                    className={errors.products?.[index]?.productId ? "border-rose-500" : ""}
+                                                    className={errors.products?.[index]?.productId ? "border-destructive" : ""}
                                                 />
                                             )}
                                         />
                                         {errors.products?.[index]?.productId && (
-                                            <p className="mt-1 text-[11px] font-medium text-rose-600">
+                                            <FieldError>
                                                 {errors.products[index].productId.message}
-                                            </p>
+                                            </FieldError>
                                         )}
                                         {currentProductId && (
                                             <div className="flex items-center justify-between text-[11px] mt-1 text-muted-foreground">
@@ -1268,10 +1194,9 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
 
                                     {/* Quantity or Weight */}
                                     <div>
-                                        <label className="block text-[11px] font-semibold text-foreground/80 mb-1">
+                                        <FormLabel required>
                                             {currentUnit === "QTY" ? "Quantity (Pieces)" : "Weight (KG)"}{" "}
-                                            <span className="text-rose-500">*</span>
-                                        </label>
+                                        </FormLabel>
                                         <Input
                                             type="text"
                                             step={currentUnit === "QTY" ? "1" : "0.01"}
@@ -1299,19 +1224,19 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                                                 (currentUnit === "QTY"
                                                     ? errors.products?.[index]?.quantity
                                                     : errors.products?.[index]?.weight)
-                                                    ? "border-rose-500 focus-visible:ring-rose-500/20"
+                                                    ? "border-destructive focus-visible:ring-destructive/20"
                                                     : ""
                                             }
                                         />
                                         {currentUnit === "QTY" && errors.products?.[index]?.quantity && (
-                                            <p className="mt-1 text-[11px] font-medium text-rose-600">
+                                            <FieldError>
                                                 {errors.products[index].quantity.message}
-                                            </p>
+                                            </FieldError>
                                         )}
                                         {currentUnit === "WEIGHT" && errors.products?.[index]?.weight && (
-                                            <p className="mt-1 text-[11px] font-medium text-rose-600">
+                                            <FieldError>
                                                 {errors.products[index].weight.message}
-                                            </p>
+                                            </FieldError>
                                         )}
                                         {isInsufficientStock && (
                                             <p className="mt-1 text-[10px] font-bold text-rose-600 flex items-center gap-1">
@@ -1323,10 +1248,9 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
 
                                     {/* Rate */}
                                     <div>
-                                        <label className="block text-[11px] font-semibold text-foreground/80 mb-1">
+                                        <FormLabel required>
                                             Rate per {currentUnit === "QTY" ? "Piece" : "KG"} (₹){" "}
-                                            <span className="text-rose-500">*</span>
-                                        </label>
+                                        </FormLabel>
                                         <div className="relative">
                                             <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
                                                 ₹
@@ -1341,21 +1265,21 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                                                         setValue(`products.${index}.rate`, val, { shouldValidate: true });
                                                     },
                                                 })}
-                                                className={`pl-6 ${errors.products?.[index]?.rate ? "border-rose-500" : ""}`}
+                                                className={`pl-6 ${errors.products?.[index]?.rate ? "border-destructive" : ""}`}
                                             />
                                         </div>
                                         {errors.products?.[index]?.rate && (
-                                            <p className="mt-1 text-[11px] font-medium text-rose-600">
+                                            <FieldError>
                                                 {errors.products[index].rate.message}
-                                            </p>
+                                            </FieldError>
                                         )}
                                     </div>
 
                                     {/* Row Item Total - Auto Calculated Instantly */}
                                     <div>
-                                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                                        <FormLabel className="text-muted-foreground">
                                             Line Total
-                                        </label>
+                                        </FormLabel>
                                         <div className="h-9 px-3 rounded-md bg-muted/60 border border-border/60 flex items-center justify-between text-xs font-bold text-foreground">
                                             <span className="text-muted-foreground text-[11px]">Total:</span>
                                             <span className="text-primary font-black">₹{rowTotal.toFixed(2)}</span>
@@ -1385,21 +1309,16 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                         <span className="text-sm font-black text-foreground">₹{rawTotal.toFixed(2)}</span>
                     </div>
                 </div>
-            </div>
+            </FormSection>
 
-            {/* SECTION 3: Discount & Financial Settlement */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-2xs space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-foreground border-b border-border/50 pb-2.5">
-                    <HiOutlineCreditCard className="size-4 text-primary" />
-                    <span>Discount & Financial Settlement</span>
-                </div>
+            <FormSection title="Discount & Financial Settlement">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {/* Discount Input */}
                     <div>
-                        <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
+                        <FormLabel>
                             Discount (₹)
-                        </label>
+                        </FormLabel>
                         <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
                                 ₹
@@ -1414,21 +1333,21 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                                         setValue("discount", val, { shouldValidate: true });
                                     },
                                 })}
-                                className={`pl-7 ${errors.discount ? "border-rose-500" : ""}`}
+                                className={`pl-7 ${errors.discount ? "border-destructive" : ""}`}
                             />
                         </div>
                         {errors.discount && (
-                            <p className="mt-1 text-xs font-medium text-rose-600">
+                            <FieldError>
                                 {errors.discount.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
 
                     {/* Net Payable Display - Live Updated */}
                     <div>
-                        <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
+                        <FormLabel>
                             Net Invoice Total (₹)
-                        </label>
+                        </FormLabel>
                         <div className="h-9 px-3 rounded-md bg-muted/60 border border-border/60 flex items-center justify-between text-xs font-black text-primary">
                             <span>Grand Total:</span>
                             <span className="text-sm">₹{grandTotal.toFixed(2)}</span>
@@ -1437,9 +1356,9 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
 
                     {/* Transaction Mode (When Paid) */}
                     <div>
-                        <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Payment Mode {watchedIsPaid && <span className="text-rose-500">*</span>}
-                        </label>
+                        <FormLabel>
+                            Payment Mode {watchedIsPaid && <span className="text-destructive">*</span>}
+                        </FormLabel>
                         <Controller
                             name="transactionMode"
                             control={control}
@@ -1457,7 +1376,7 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                                             !watchedIsPaid
                                                 ? "bg-muted/40 cursor-not-allowed opacity-60"
                                                 : errors.transactionMode
-                                                    ? "border-rose-500"
+                                                    ? "border-destructive"
                                                     : ""
                                         }
                                     >
@@ -1474,9 +1393,9 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                             )}
                         />
                         {errors.transactionMode && (
-                            <p className="mt-1 text-xs font-medium text-rose-600">
+                            <FieldError>
                                 {errors.transactionMode.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
                 </div>
@@ -1501,9 +1420,9 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                             className="size-4 mt-0.5 rounded border-border text-primary focus:ring-primary cursor-pointer"
                         />
                         <div>
-                            <label htmlFor="isPaid" className="text-xs font-bold text-foreground cursor-pointer block">
+                            <FormLabel htmlFor="isPaid" className="mb-0 cursor-pointer">
                                 Payment Received Immediately (Mark as Paid)
-                            </label>
+                            </FormLabel>
                             <p className="text-[11px] text-muted-foreground mt-0.5">
                                 If checked, an immediate Cash/Online Credit transaction is created. If left unchecked, the
                                 bill remains on credit and accumulates to customer receivable debt.
@@ -1568,52 +1487,32 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                         </div>
                     </div>
                 )}
-            </div>
+            </FormSection>
 
-            {/* SECTION 4: Remarks */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between border-b border-border/50 pb-2.5">
-                    <span className="text-sm font-bold text-foreground">
-                        Remarks & Dispatch Notes (Optional)
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">
-                        Max 250 characters
-                    </span>
-                </div>
-
+            <FormSection title="Remarks & Dispatch Notes (Optional)" description="Max 250 characters">
                 <div>
-                    <textarea
+                    <Textarea
                         rows={2}
                         maxLength={250}
                         placeholder="Add notes regarding transport, payment promises, or vehicle numbers..."
                         {...register("remark")}
-                        className="w-full rounded-md border border-input bg-transparent p-3 text-xs text-foreground outline-none transition-all placeholder:text-muted-foreground focus:border-ring focus:ring-1 focus:ring-ring resize-none dark:bg-input/30"
+                        aria-invalid={Boolean(errors.remark)}
                     />
                     {errors.remark && (
-                        <p className="mt-1 text-xs font-medium text-rose-600">
+                        <FieldError>
                             {errors.remark.message}
-                        </p>
+                        </FieldError>
                     )}
                 </div>
-            </div>
+            </FormSection>
 
-            {/* FORM ACTION BUTTONS */}
-            <div className="flex items-center justify-end gap-3 pt-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    onClick={handleReset}
-                    className="h-10 px-4 text-xs font-semibold cursor-pointer gap-1.5"
-                >
+            <FormActions className="rounded-xl border border-border bg-card px-5 py-3.5 shadow-2xs sm:px-6">
+                <Button type="button" variant="outline" onClick={handleReset} className="cursor-pointer px-4">
                     <HiOutlineArrowPath className="size-4" />
                     <span>Reset</span>
                 </Button>
 
-                <Button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="h-10 px-6 text-xs font-semibold bg-gradient-to-r from-emerald-600 via-teal-600 to-green-600 hover:opacity-95 text-white shadow-2xs cursor-pointer gap-2 disabled:opacity-60"
-                >
+                <Button type="submit" disabled={isSubmitting} className="cursor-pointer px-4">
                     {isSubmitting ? (
                         <>
                             <CgSpinner className="size-4 animate-spin" />
@@ -1626,7 +1525,7 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                         </>
                     )}
                 </Button>
-            </div>
+            </FormActions>
         </form>
     );
 };
@@ -1650,11 +1549,6 @@ export const Sale = ({ defaultTab = "invoices" }) => {
         [setEditingSell]
     );
 
-    // Handle Add New
-    const handleAddNew = useCallback(() => {
-        setEditingSell(null);
-        setActiveTab("form");
-    }, [setEditingSell]);
 
     // Handle form success/cancel
     const handleFormBack = useCallback(() => {
@@ -1672,71 +1566,31 @@ export const Sale = ({ defaultTab = "invoices" }) => {
     }, [defaultTab]);
 
     return (
-        <div className="w-full space-y-4 p-1 min-h-[500px]">
-            {/* Top Navigation & Segmented Tabs */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-border/60">
-                <div className="flex items-center gap-3">
-                    <div className="size-10 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
-                        <HiOutlineReceiptPercent className="size-5" />
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold text-foreground tracking-tight flex items-center gap-2">
-                            <span>Sales & Invoices</span>
-                            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                                {sells.length} Bills
-                            </span>
-                        </h1>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Manage sales billing, dynamic line items, inventory deduction, and customer ledgers.
-                        </p>
-                    </div>
-                </div>
-
-                {/* Segmented Pill Tabs */}
-                <div className="flex items-center bg-muted/60 p-1 rounded-xl border border-border/60 self-start sm:self-auto">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            if (isEditMode) setEditingSell(null);
-                            setActiveTab("invoices");
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Sales & Invoices"
+                badge={`${sells.length} Bills`}
+                description="Manage sales billing, dynamic line items, inventory deduction, and customer ledgers."
+                tabs={
+                    <PageTabs
+                        value={activeTab}
+                        onChange={(tab) => {
+                            if (tab === "invoices" && isEditMode) setEditingSell(null);
+                            setActiveTab(tab);
                         }}
-                        className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer select-none ${activeTab === "invoices"
-                            ? "bg-background text-foreground shadow-2xs border border-border/80"
-                            : "text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        <HiOutlineReceiptPercent className="size-4 text-primary" />
-                        <span>Invoices List</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab("form")}
-                        className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer select-none ${activeTab === "form"
-                            ? "bg-background text-foreground shadow-2xs border border-border/80"
-                            : "text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        {isEditMode ? (
-                            <>
-                                <HiOutlinePencilSquare className="size-4 text-amber-500" />
-                                <span>Edit Invoice</span>
-                                <span className="size-2 rounded-full bg-amber-500 animate-pulse" />
-                            </>
-                        ) : (
-                            <>
-                                <HiOutlinePlus className="size-4 text-primary" />
-                                <span>Add Invoice</span>
-                            </>
-                        )}
-                    </button>
-                </div>
-            </div>
+                        items={[
+                            { value: "invoices", label: "Invoices List", count: sells.length },
+                            isEditMode
+                                ? { value: "form", label: "Edit Invoice", status: "Editing" }
+                                : { value: "form", label: "Add Invoice" },
+                        ]}
+                    />
+                }
+            />
 
             {/* Main Content */}
             {activeTab === "invoices" ? (
                 <InvoicesList
-                    onAddNew={handleAddNew}
                     onEditInvoice={handleEditFromGrid}
                     onViewInvoice={(invoice) => setViewingInvoice(invoice)}
                 />

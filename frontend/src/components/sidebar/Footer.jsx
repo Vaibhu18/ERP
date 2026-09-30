@@ -1,110 +1,91 @@
-import { useNavigate } from "react-router-dom";
+import { ChevronsUpDown, PanelLeftOpen } from "lucide-react";
 import { SidebarFooter, useSidebar } from "@/components/ui/sidebar";
-import { Tooltip, TooltipContent, TooltipTrigger, } from "@/components/ui/tooltip";
-import { RiLogoutBoxRLine } from "react-icons/ri";
-import { useAuth } from "@/features/auth/authContext";
+import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { AccountMenuContent, UserAvatar } from "@/components/account/AccountMenu";
+import { useCurrentUser } from "@/components/account/useCurrentUser";
 import { cn } from "@/lib/utils";
 
 const Footer = () => {
-    const navigate = useNavigate();
-    const { user, logout } = useAuth();
-    const { state, isMobile } = useSidebar();
+    const { state, isMobile, toggleSidebar } = useSidebar();
     const isCollapsed = state === "collapsed" && !isMobile;
+    const { name, role, initials } = useCurrentUser();
 
-    const name = user?.name || user?.userName || user?.username || "Admin User";
-    const email = user?.email || "";
-    const role = user?.role ? user.role.toUpperCase() : "ADMIN";
-
-    const initials =
-        name
-            .split(" ")
-            .map((n) => n[0])
-            .join("")
-            .slice(0, 2)
-            .toUpperCase() || "SE";
-
-    const handleLogout = async () => {
-        try {
-            await logout();
-        } catch {
-        }
-        navigate("/login", { replace: true });
-    };
+    const trigger = (
+        <DropdownMenuTrigger asChild>
+            {isCollapsed ? (
+                <button
+                    type="button"
+                    aria-label={`Account menu for ${name}`}
+                    className="flex size-10 cursor-pointer items-center justify-center rounded-[10px] outline-hidden transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                >
+                    <UserAvatar initials={initials} className="size-8 text-xs" />
+                </button>
+            ) : (
+                <button
+                    type="button"
+                    aria-label={`Account menu for ${name}`}
+                    className={cn(
+                        "flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2 text-left outline-hidden transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent",
+                        isMobile ? "h-14 gap-3 px-2.5" : "h-13",
+                    )}
+                >
+                    <UserAvatar initials={initials} className={isMobile ? "size-9 text-[13px]" : "size-8 text-xs"} />
+                    <span className="flex min-w-0 flex-1 flex-col gap-px leading-tight">
+                        <span className={cn("truncate font-semibold text-sidebar-strong", isMobile ? "text-[14.5px]" : "text-[13.5px]")}>
+                            {name}
+                        </span>
+                        <span className="truncate text-xs text-sidebar-muted">{role}</span>
+                    </span>
+                    <ChevronsUpDown className="size-4 shrink-0 text-sidebar-muted" strokeWidth={1.75} />
+                </button>
+            )}
+        </DropdownMenuTrigger>
+    );
 
     return (
-        <SidebarFooter className="bg-background p-2">
-            <div
-                className={cn(
-                    "flex items-center w-full transition-all",
-                    isCollapsed ? "justify-center px-0" : "justify-between"
-                )}
-            >
-                {isCollapsed ? (
-                    <Tooltip delayDuration={0}>
+        <SidebarFooter
+            className={cn(
+                "shrink-0",
+                isCollapsed
+                    ? "items-center gap-1.5 px-0 pt-2 pb-3.5"
+                    : "border-t border-sidebar-border px-3 pt-2.5 pb-3",
+            )}
+        >
+            {isCollapsed && (
+                <>
+                    <Tooltip delayDuration={300}>
                         <TooltipTrigger asChild>
                             <button
                                 type="button"
-                                onClick={handleLogout}
-                                aria-label={`Log out (${name})`}
-                                className="group relative flex size-9 items-center justify-center rounded-full transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                onClick={toggleSidebar}
+                                aria-label="Expand sidebar (Ctrl B)"
+                                className="flex size-10 cursor-pointer items-center justify-center rounded-[10px] text-sidebar-muted outline-hidden transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
                             >
-                                <div className="size-9 rounded-full bg-pink-500/15 border border-pink-500/50 flex items-center justify-center text-primary font-bold text-[11px] transition-transform duration-200 group-hover:scale-95 shadow-xs">
-                                    {initials}
-                                </div>
-
-                                <div className="absolute inset-0 rounded-full bg-destructive text-destructive-foreground opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center shadow-xs">
-                                    <RiLogoutBoxRLine className="size-4 animate-in zoom-in-75 duration-150" />
-                                </div>
+                                <PanelLeftOpen className="size-4.5" strokeWidth={1.75} />
                             </button>
                         </TooltipTrigger>
-                        <TooltipContent
-                            side="right"
-                            align="center"
-                            className="flex flex-col gap-0.5 px-2.5 py-1.5 text-xs shadow-md"
-                        >
-                            <span className="font-semibold text-background">{name}</span>
-                            <span className="text-[10px] font-medium text-destructive pt-0.5 cursor-pointer" onClick={handleLogout}>Click to log out</span>
+                        <TooltipContent side="right" className="text-xs">
+                            Expand · Ctrl B
                         </TooltipContent>
                     </Tooltip>
-                ) : (
-                    <div className="flex items-center justify-between gap-2 w-full px-1.5 py-2 rounded-lg bg-pink-500/10 border border-sidebar-border/30">
-                        <div className="flex items-center gap-2 min-w-0">
-                            <div className="size-9 rounded-full bg-pink-500/15 border border-pink-500/50 flex items-center justify-center text-primary font-bold text-[11px] shrink-0">
-                                {initials}
-                            </div>
-                            <div className="flex flex-col min-w-0 leading-tight">
-                                <span
-                                    className="text-[13px] font-semibold text-sidebar-foreground truncate"
-                                    title={name}
-                                >
-                                    {name}
-                                </span>
-                                <span
-                                    className="text-[10px] text-sidebar-foreground/80 truncate tracking-wider"
-                                    title={email || role}
-                                >
-                                    {email || role}
-                                </span>
-                            </div>
-                        </div>
+                    <div aria-hidden="true" className="h-px w-6 bg-sidebar-border" />
+                </>
+            )}
 
-                        <Tooltip delayDuration={200}>
-                            <TooltipTrigger asChild>
-                                <button
-                                    type="button"
-                                    onClick={handleLogout}
-                                    className="flex size-7 shrink-0 items-center justify-center rounded-lg text-sidebar-foreground/40 hover:bg-destructive/15 hover:text-destructive border border-transparent hover:border-destructive/25 transition-all cursor-pointer"
-                                >
-                                    <RiLogoutBoxRLine className="size-3.5" />
-                                </button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top" className="text-xs">
-                                Log out
-                            </TooltipContent>
-                        </Tooltip>
-                    </div>
-                )}
-            </div>
+            <DropdownMenu>
+                {trigger}
+                <AccountMenuContent
+                    side={isCollapsed ? "right" : "top"}
+                    align={isCollapsed ? "end" : "start"}
+                    sideOffset={isCollapsed ? 12 : 8}
+                    className={isCollapsed ? undefined : "w-(--radix-dropdown-menu-trigger-width) min-w-60"}
+                />
+            </DropdownMenu>
         </SidebarFooter>
     );
 };

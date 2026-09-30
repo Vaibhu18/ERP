@@ -75,6 +75,17 @@ export const AgGridTable = forwardRef(
             setQuickFilter: (text) => {
                 setQuickFilterText(text);
             },
+            // Rows as the user currently sees them: after search, column filters and sorting
+            getVisibleRows: () => {
+                const api = internalGridRef.current?.api;
+                if (!api) return null;
+                const rows = [];
+                api.forEachNodeAfterFilterAndSort((node) => {
+                    if (node.data) rows.push(node.data);
+                });
+                return rows;
+            },
+            getSearchText: () => quickFilterText.trim(),
         }));
 
         // Export handler

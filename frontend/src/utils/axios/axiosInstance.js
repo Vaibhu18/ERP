@@ -1,7 +1,7 @@
 import axios from "axios";
 
 /**
- * Production-ready Axios instance for Swara Enterprises ERP.
+ * Production-ready Axios instance for the ERP.
  * - withCredentials: true  → sends HttpOnly cookies on every request
  * - Single-flight Auto Refresh: on 401, queues all concurrent requests and performs exactly 1 token refresh
  * - On unrecoverable 401: flushes queue with error and notifies AuthContext via 'auth:logout'

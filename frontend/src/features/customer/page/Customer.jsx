@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -6,20 +6,15 @@ import { toast } from "sonner";
 import {
     HiOutlineUser,
     HiOutlinePhone,
-    HiOutlineIdentification,
     HiOutlineCreditCard,
-    HiOutlineCurrencyRupee,
-    HiOutlineMapPin,
     HiOutlineArrowLeft,
     HiOutlineCheck,
     HiOutlineArrowPath,
     HiOutlineUsers,
-    HiOutlinePlus,
     HiOutlineDocumentArrowDown,
     HiOutlinePencilSquare,
     HiOutlineTrash,
     HiOutlineExclamationTriangle,
-    HiOutlineBriefcase,
     HiOutlineBuildingOffice2,
     HiOutlineArrowDownCircle,
     HiOutlineArrowUpCircle,
@@ -30,11 +25,19 @@ import { CgSpinner } from "react-icons/cg";
 import AgGridTable from "@/components/reusables/AgGridTable";
 import { useCustomer } from "../customerContext";
 import { exportToExcel } from "@/utils/excelExport";
+import { formatDateToISO } from "@/utils/dateUtils";
 import { errorFormatter } from "@/utils/errorFormatter";
 import { customerRegisterSchema } from "@/validations/customer.schema";
 import { CUSTOMER_TYPE } from "@/validations/constants";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
+import { formatINR } from "@/utils/format";
+import { Textarea } from "@/components/ui/textarea";
+import PageHeader from "@/components/page/PageHeader";
+import PageTabs from "@/components/page/PageTabs";
+import { FormHeader, FormSection, FormActions } from "@/components/form/FormLayout";
+import { FormLabel, FieldError } from "@/components/form/Field";
 import {
     Select,
     SelectContent,
@@ -116,111 +119,52 @@ const CustomerKpiCards = ({ customers }) => {
     }, [customers]);
 
     return (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 lg:gap-4">
-            {/* 1. Active Customers */}
-            <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-xs flex items-center justify-between group hover:border-violet-500/40 transition-colors">
-                <div className="space-y-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Active Customers
-                    </p>
-                    <p className="text-lg sm:text-xl font-bold text-foreground tracking-tight">
-                        {stats.active}{" "}
-                        <span className="text-xs font-normal text-muted-foreground">/ {stats.total}</span>
-                    </p>
-                    <div className="flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                        <span className="relative flex h-2 w-2">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                        </span>
-                        <span>{stats.total > 0 ? Math.round((stats.active / stats.total) * 100) : 0}% Active rate</span>
-                    </div>
-                </div>
-                <div className="size-10 rounded-xl bg-violet-500/10 border border-violet-500/20 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
-                    <HiOutlineUsers className="size-5" />
-                </div>
-            </div>
-
-            {/* 2. Farmers */}
-            <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-xs flex items-center justify-between group hover:border-emerald-500/40 transition-colors">
-                <div className="space-y-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Farmers
-                    </p>
-                    <p className="text-lg sm:text-xl font-bold text-foreground tracking-tight">
-                        {stats.farmersCount}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                        {stats.activeFarmers} Active producers
-                    </p>
-                </div>
-                <div className="size-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                    <HiOutlineUser className="size-5" />
-                </div>
-            </div>
-
-            {/* 3. Parties */}
-            <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-xs flex items-center justify-between group hover:border-blue-500/40 transition-colors">
-                <div className="space-y-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Parties (B2B)
-                    </p>
-                    <p className="text-lg sm:text-xl font-bold text-foreground tracking-tight">
-                        {stats.partiesCount}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                        {stats.activeParties} Active clients
-                    </p>
-                </div>
-                <div className="size-10 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                    <HiOutlineBuildingOffice2 className="size-5" />
-                </div>
-            </div>
-
-            {/* 4. Receivable Amount */}
-            <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-xs flex items-center justify-between group hover:border-amber-500/40 transition-colors">
-                <div className="space-y-1 min-w-0">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Receivable
-                    </p>
-                    <p className="text-lg sm:text-xl font-bold text-amber-600 dark:text-amber-400 tracking-tight truncate">
-                        ₹{stats.totalReceivable.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                        <HiOutlineArrowDownCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                        <span>Dues to collect</span>
-                    </p>
-                </div>
-                <div className="size-10 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                    <HiOutlineCurrencyRupee className="size-5" />
-                </div>
-            </div>
-
-            {/* 5. Payable Amount */}
-            <div className="col-span-2 sm:col-span-1 bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-xs flex items-center justify-between group hover:border-rose-500/40 transition-colors">
-                <div className="space-y-1 min-w-0">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Payable
-                    </p>
-                    <p className="text-lg sm:text-xl font-bold text-rose-600 dark:text-rose-400 tracking-tight truncate">
-                        ₹{stats.totalPayable.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                        <HiOutlineArrowUpCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                        <span>Dues to disburse</span>
-                    </p>
-                </div>
-                <div className="size-10 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-                    <HiOutlineCurrencyRupee className="size-5" />
-                </div>
-            </div>
-        </div>
+        <StatGrid columns={5}>
+            <StatCard
+                label="Active Customers"
+                value={`${stats.active} / ${stats.total}`}
+                caption={`${stats.total > 0 ? Math.round((stats.active / stats.total) * 100) : 0}% active rate`}
+                icon={HiOutlineUsers}
+                tone="brand"
+            />
+            <StatCard
+                label="Farmers"
+                value={stats.farmersCount}
+                caption={`${stats.activeFarmers} active producers`}
+                icon={HiOutlineUser}
+                tone="info"
+            />
+            <StatCard
+                label="Parties (B2B)"
+                value={stats.partiesCount}
+                caption={`${stats.activeParties} active clients`}
+                icon={HiOutlineBuildingOffice2}
+                tone="purple"
+            />
+            <StatCard
+                label="Receivable"
+                value={formatINR(stats.totalReceivable)}
+                caption="Dues to collect"
+                icon={HiOutlineArrowDownCircle}
+                tone="warning"
+                highlight
+            />
+            <StatCard
+                label="Payable"
+                value={formatINR(stats.totalPayable)}
+                caption="Dues to pay out"
+                icon={HiOutlineArrowUpCircle}
+                tone="danger"
+                highlight
+            />
+        </StatGrid>
     );
 };
 
 // =========================================================================
 // TAB: CUSTOMER TABLE (FARMERS / PARTIES DETAILS)
 // =========================================================================
-const CustomerList = ({ customerTypeFilter, onAddNew, onEditCustomer }) => {
+const CustomerList = ({ customerTypeFilter, onEditCustomer }) => {
     const {
         customers,
         isLoading,
@@ -232,6 +176,7 @@ const CustomerList = ({ customerTypeFilter, onAddNew, onEditCustomer }) => {
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
+    const gridRef = useRef(null);
 
     // Filter rowData based on customerType
     const rowData = useMemo(() => {
@@ -291,7 +236,9 @@ const CustomerList = ({ customerTypeFilter, onAddNew, onEditCustomer }) => {
 
     // Export to Excel using ExcelJS
     const handleExportExcel = async () => {
-        if (!rowData || rowData.length === 0) {
+        // Exactly what the table shows: farmer/party tab + search, column filters and sort
+        const visibleRows = gridRef.current?.getVisibleRows?.() ?? rowData;
+        if (!visibleRows || visibleRows.length === 0) {
             toast.error("No data available to export.");
             return;
         }
@@ -300,55 +247,49 @@ const CustomerList = ({ customerTypeFilter, onAddNew, onEditCustomer }) => {
         try {
             const isFarmer = customerTypeFilter === "Farmer";
             const exportColumns = [
-                { header: "#", key: "index", width: 8, formatter: (_, __, i) => i + 1 },
+                { header: "#", key: "index", type: "index", formatter: (_, __, i) => i + 1 },
                 ...(isFarmer
-                    ? [{ header: "Farmer Name", key: "farmerName", width: 28 }]
+                    ? [{ header: "Farmer Name", key: "farmerName" }]
                     : [
-                        { header: "Company Name", key: "companyName", width: 28 },
-                        { header: "Owner / Contact Person", key: "ownerName", width: 24 },
-                        { header: "GSTIN", key: "gstin", width: 18 },
+                        { header: "Company Name", key: "companyName" },
+                        { header: "Owner / Contact Person", key: "ownerName" },
+                        { header: "GSTIN", key: "gstin" },
                     ]),
-                { header: "Contact Number", key: "contact", width: 16 },
-                { header: "Address", key: "address", width: 35 },
+                { header: "Contact Number", key: "contact" },
+                { header: "Address", key: "address", width: 36 },
                 {
                     header: "Receivable (₹)",
                     key: "receivableAmount",
-                    width: 16,
-                    formatter: (val) =>
-                        val !== undefined && val !== null
-                            ? `₹${Number(val).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
-                            : "₹0.00",
+                    type: "currency",
+                    total: true,
+                    formatter: (val) => Number(val || 0),
+                    tone: (val) => (Number(val) > 0 ? "warning" : undefined),
                 },
                 {
                     header: "Payable (₹)",
                     key: "payableAmount",
-                    width: 16,
-                    formatter: (val) =>
-                        val !== undefined && val !== null
-                            ? `₹${Number(val).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
-                            : "₹0.00",
+                    type: "currency",
+                    total: true,
+                    formatter: (val) => Number(val || 0),
+                    tone: (val) => (Number(val) > 0 ? "danger" : undefined),
                 },
                 {
                     header: "Status",
                     key: "isActive",
-                    width: 12,
                     formatter: (val) => (val !== false ? "Active" : "Inactive"),
+                    tone: (v) => (v === "Active" ? "success" : "neutral"),
                 },
-                {
-                    header: "Joined Date",
-                    key: "createdAt",
-                    width: 16,
-                    formatter: (val) => (val ? new Date(val).toLocaleDateString("en-IN") : "-"),
-                },
+                { header: "Joined On", key: "createdAt", type: "date" },
             ];
 
-            const titlePrefix = customerTypeFilter ? customerTypeFilter.toUpperCase() + "S" : "CUSTOMERS";
+            const listName = customerTypeFilter === "Party" ? "Parties" : customerTypeFilter === "Farmer" ? "Farmers" : "Customers";
             await exportToExcel({
-                data: rowData,
+                data: visibleRows,
                 columns: exportColumns,
-                fileName: `Swara_${titlePrefix}_${new Date().toISOString().slice(0, 10)}.xlsx`,
-                sheetName: titlePrefix,
-                title: `SWARA ENTERPRISES - ${titlePrefix} DIRECTORY`,
+                fileName: `${listName}_Directory_${formatDateToISO(new Date())}`,
+                sheetName: listName,
+                title: `${listName} Directory`,
+                filters: [{ label: "Search", value: gridRef.current?.getSearchText?.() }],
             });
 
             toast.success("Excel file exported successfully!");
@@ -550,6 +491,7 @@ const CustomerList = ({ customerTypeFilter, onAddNew, onEditCustomer }) => {
         <div className="w-full space-y-3">
             {/* Grid Table with integrated Toolbar */}
             <AgGridTable
+                ref={gridRef}
                 rowData={rowData}
                 columnDefs={columnDefs}
                 isLoading={isLoading}
@@ -596,16 +538,6 @@ const CustomerList = ({ customerTypeFilter, onAddNew, onEditCustomer }) => {
                             </Button>
                         </div>
 
-                        {/* Row 2 on mobile: Add button */}
-                        <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => onAddNew(customerTypeFilter)}
-                            className="h-9 px-4 gap-1.5 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
-                        >
-                            <HiOutlinePlus className="w-4 h-4" />
-                            <span>Add {titleLabel}</span>
-                        </Button>
                     </div>
                 }
             />
@@ -783,48 +715,34 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
     const payableAmountField = register("payableAmount", { valueAsNumber: true });
 
     return (
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 pb-8" noValidate>
-            {/* Form Banner Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-border/70 bg-card/60">
-                <div>
-                    <h2 className="text-base font-bold text-foreground">
-                        {isEditMode
-                            ? `Edit Profile: ${editingCustomer?.farmerName || editingCustomer?.companyName || "Customer"}`
-                            : `New ${customerTypeValue || "Customer"} Registration`}
-                    </h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                        {isEditMode
-                            ? "Modify customer credentials, billing address, and financial opening balances."
-                            : "Enter complete profile information to onboard and activate customer account."}
-                    </p>
-                </div>
-                <div className="flex items-center gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={onCancel}
-                        className="h-8 px-3 text-xs gap-1.5 cursor-pointer"
-                    >
-                        <HiOutlineArrowLeft className="w-3.5 h-3.5" />
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pb-8" noValidate>
+            <FormHeader
+                title={
+                    isEditMode
+                        ? `Edit Profile: ${editingCustomer?.farmerName || editingCustomer?.companyName || "Customer"}`
+                        : `New ${customerTypeValue || "Customer"} Registration`
+                }
+                description={
+                    isEditMode
+                        ? "Modify customer credentials, billing address, and financial opening balances."
+                        : "Enter complete profile information to onboard and activate customer account."
+                }
+                actions={
+                    <Button type="button" variant="outline" size="sm" onClick={onCancel} className="cursor-pointer">
+                        <HiOutlineArrowLeft className="size-3.5" />
                         <span>Cancel & Back</span>
                     </Button>
-                </div>
-            </div>
+                }
+            />
 
-            {/* Section 1: Customer Classification & Role */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-foreground border-b border-border/50 pb-2.5">
-                    <HiOutlineBriefcase className="w-4 h-4 text-primary" />
-                    <span>Role & Customer Category</span>
-                </div>
+            <FormSection title="Role & Customer Category">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {/* Customer Type */}
                     <div>
-                        <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Customer Type <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel required>
+                            Customer Type
+                        </FormLabel>
                         <Controller
                             name="customerType"
                             control={control}
@@ -837,7 +755,7 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                                     }}
                                     disabled={isEditMode}
                                 >
-                                    <SelectTrigger className={errors.customerType ? "border-red-500" : ""}>
+                                    <SelectTrigger className={errors.customerType ? "border-destructive" : ""}>
                                         <SelectValue placeholder="Select Type" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -851,9 +769,9 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                             )}
                         />
                         {errors.customerType && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.customerType.message}
-                            </p>
+                            </FieldError>
                         )}
                         <p className="mt-1 text-[11px] text-muted-foreground">
                             {customerTypeValue === "Farmer"
@@ -865,21 +783,21 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                     {/* Farmer Name */}
                     {customerTypeValue === "Farmer" && (
                         <div className="sm:col-span-2">
-                            <label htmlFor="farmerName" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                Farmer Full Name <span className="text-red-500">*</span>
-                            </label>
+                            <FormLabel htmlFor="farmerName" required>
+                                Farmer Full Name
+                            </FormLabel>
                             <Input
                                 id="farmerName"
                                 type="text"
                                 placeholder="e.g. Ramesh Shankar Patil"
                                 {...farmerNameField}
                                 onChange={handleFieldChange("farmerName", farmerNameField)}
-                                className={errors.farmerName ? "border-red-500 focus-visible:ring-red-500/20" : ""}
+                                className={errors.farmerName ? "border-destructive focus-visible:ring-destructive/20" : ""}
                             />
                             {errors.farmerName && (
-                                <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                                <FieldError>
                                     {errors.farmerName.message}
-                                </p>
+                                </FieldError>
                             )}
                         </div>
                     )}
@@ -887,21 +805,21 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                     {/* Party: Company Name */}
                     {customerTypeValue === "Party" && (
                         <div>
-                            <label htmlFor="companyName" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                Company / Firm Name <span className="text-red-500">*</span>
-                            </label>
+                            <FormLabel htmlFor="companyName" required>
+                                Company / Firm Name
+                            </FormLabel>
                             <Input
                                 id="companyName"
                                 type="text"
-                                placeholder="e.g. Swara Agro Traders Pvt Ltd"
+                                placeholder="e.g. Shree Agro Traders Pvt Ltd"
                                 {...companyNameField}
                                 onChange={handleFieldChange("companyName", companyNameField)}
-                                className={errors.companyName ? "border-red-500 focus-visible:ring-red-500/20" : ""}
+                                className={errors.companyName ? "border-destructive focus-visible:ring-destructive/20" : ""}
                             />
                             {errors.companyName && (
-                                <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                                <FieldError>
                                     {errors.companyName.message}
-                                </p>
+                                </FieldError>
                             )}
                         </div>
                     )}
@@ -909,40 +827,35 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                     {/* Party: Owner Name */}
                     {customerTypeValue === "Party" && (
                         <div>
-                            <label htmlFor="ownerName" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                Owner / Contact Person <span className="text-red-500">*</span>
-                            </label>
+                            <FormLabel htmlFor="ownerName" required>
+                                Owner / Contact Person
+                            </FormLabel>
                             <Input
                                 id="ownerName"
                                 type="text"
                                 placeholder="e.g. Suresh Mahadev Patil"
                                 {...ownerNameField}
                                 onChange={handleFieldChange("ownerName", ownerNameField)}
-                                className={errors.ownerName ? "border-red-500 focus-visible:ring-red-500/20" : ""}
+                                className={errors.ownerName ? "border-destructive focus-visible:ring-destructive/20" : ""}
                             />
                             {errors.ownerName && (
-                                <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                                <FieldError>
                                     {errors.ownerName.message}
-                                </p>
+                                </FieldError>
                             )}
                         </div>
                     )}
                 </div>
-            </div>
+            </FormSection>
 
-            {/* Section 2: Contact & Identification */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-foreground border-b border-border/50 pb-2.5">
-                    <HiOutlineIdentification className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
-                    <span>Identification & Contact</span>
-                </div>
+            <FormSection title="Identification & Contact">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {/* Contact Number */}
                     <div>
-                        <label htmlFor="contact" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Mobile Number <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel htmlFor="contact" required>
+                            Mobile Number
+                        </FormLabel>
                         <div className="relative">
                             <HiOutlinePhone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
                             <Input
@@ -955,22 +868,22 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                                     e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
                                     handleFieldChange("contact", contactField)(e);
                                 }}
-                                className={`pl-9.5 ${errors.contact ? "border-red-500 focus-visible:ring-red-500/20" : ""}`}
+                                className={`pl-9.5 ${errors.contact ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
                             />
                         </div>
                         {errors.contact && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.contact.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
 
                     {/* GSTIN Number (Party Only) */}
                     {customerTypeValue === "Party" && (
                         <div className="sm:col-span-2">
-                            <label htmlFor="gstin" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                GSTIN Number <span className="text-red-500">*</span>
-                            </label>
+                            <FormLabel htmlFor="gstin" required>
+                                GSTIN Number
+                            </FormLabel>
                             <div className="relative">
                                 <HiOutlineCreditCard className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
                                 <Input
@@ -983,32 +896,27 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                                         e.target.value = e.target.value.toUpperCase();
                                         handleFieldChange("gstin", gstinField)(e);
                                     }}
-                                    className={`pl-9.5 uppercase ${errors.gstin ? "border-red-500 focus-visible:ring-red-500/20" : ""}`}
+                                    className={`pl-9.5 uppercase ${errors.gstin ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
                                 />
                             </div>
                             {errors.gstin && (
-                                <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                                <FieldError>
                                     {errors.gstin.message}
-                                </p>
+                                </FieldError>
                             )}
                         </div>
                     )}
                 </div>
-            </div>
+            </FormSection>
 
-            {/* Section 3: Wages & Financials */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-foreground border-b border-border/50 pb-2.5">
-                    <HiOutlineCurrencyRupee className="w-4 h-4 text-primary" />
-                    <span>Opening Dues & Balances</span>
-                </div>
+            <FormSection title="Opening Dues & Balances">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Opening Receivable */}
                     <div>
-                        <label htmlFor="receivableAmount" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Opening Receivable (₹) <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel htmlFor="receivableAmount" required>
+                            Opening Receivable (₹)
+                        </FormLabel>
                         <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
                                 ₹
@@ -1020,13 +928,13 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                                 placeholder="0.00"
                                 {...receivableAmountField}
                                 onChange={handleFieldChange("receivableAmount", receivableAmountField)}
-                                className={`pl-7 ${errors.receivableAmount ? "border-red-500 focus-visible:ring-red-500/20" : ""}`}
+                                className={`pl-7 ${errors.receivableAmount ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
                             />
                         </div>
                         {errors.receivableAmount && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.receivableAmount.message}
-                            </p>
+                            </FieldError>
                         )}
                         <p className="mt-1 text-[11px] text-muted-foreground">
                             Outstanding amount customer owes to you (Asset balance).
@@ -1035,9 +943,9 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
 
                     {/* Opening Payable */}
                     <div>
-                        <label htmlFor="payableAmount" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Opening Payable (₹) <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel htmlFor="payableAmount" required>
+                            Opening Payable (₹)
+                        </FormLabel>
                         <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
                                 ₹
@@ -1049,81 +957,61 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                                 placeholder="0.00"
                                 {...payableAmountField}
                                 onChange={handleFieldChange("payableAmount", payableAmountField)}
-                                className={`pl-7 ${errors.payableAmount ? "border-red-500 focus-visible:ring-red-500/20" : ""}`}
+                                className={`pl-7 ${errors.payableAmount ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
                             />
                         </div>
                         {errors.payableAmount && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.payableAmount.message}
-                            </p>
+                            </FieldError>
                         )}
                         <p className="mt-1 text-[11px] text-muted-foreground">
                             Credit balance you owe to customer (Liability balance).
                         </p>
                     </div>
                 </div>
-            </div>
+            </FormSection>
 
-            {/* Section 4: Address Information */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center justify-between border-b border-border/50 pb-2.5">
-                    <div className="flex items-center gap-2 text-sm font-bold text-foreground">
-                        <HiOutlineMapPin className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                        <span>Address Details</span>
-                    </div>
-                </div>
-
+            <FormSection title="Address Details">
                 <div>
-                    <label htmlFor="address" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                        Billing / Residential Address <span className="text-red-500">*</span>
-                    </label>
-                    <textarea
+                    <FormLabel htmlFor="address" required>
+                        Billing / Residential Address
+                    </FormLabel>
+                    <Textarea
                         id="address"
                         rows={3}
                         placeholder="Enter full village, taluka, street, district, or commercial premise address (3-150 characters)"
                         {...addressField}
                         onChange={handleFieldChange("address", addressField)}
-                        className={`w-full rounded-md border bg-transparent p-3 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground focus:border-ring focus:ring-1 focus:ring-ring resize-none dark:bg-input/30 ${errors.address ? "border-red-500 focus:border-red-500 focus:ring-red-500/20" : "border-input"
-                            }`}
+                        aria-invalid={Boolean(errors.address)}
                     />
                     {errors.address && (
-                        <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                        <FieldError>
                             {errors.address.message}
-                        </p>
+                        </FieldError>
                     )}
                 </div>
-            </div>
+            </FormSection>
 
-            {/* Form Actions */}
-            <div className="flex items-center justify-end gap-3 pt-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    onClick={handleReset}
-                    className="h-10 px-4 text-xs font-semibold cursor-pointer gap-1.5"
-                >
-                    <HiOutlineArrowPath className="w-4 h-4" />
+            <FormActions className="rounded-xl border border-border bg-card px-5 py-3.5 shadow-2xs sm:px-6">
+                <Button type="button" variant="outline" onClick={handleReset} className="cursor-pointer px-4">
+                    <HiOutlineArrowPath className="size-4" />
                     <span>Reset</span>
                 </Button>
-
-                <Button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="h-10 px-6 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer gap-2 disabled:opacity-60"
-                >
+                <Button type="submit" disabled={isSubmitting} className="cursor-pointer px-4">
                     {isSubmitting ? (
                         <>
-                            <CgSpinner className="w-4 h-4 animate-spin" />
+                            <CgSpinner className="size-4 animate-spin" />
                             <span>{isEditMode ? "Updating..." : "Saving..."}</span>
                         </>
                     ) : (
                         <>
-                            <HiOutlineCheck className="w-4 h-4" />
+                            <HiOutlineCheck className="size-4" />
                             <span>{isEditMode ? "Update Customer" : "Save Customer"}</span>
                         </>
                     )}
                 </Button>
-            </div>
+            </FormActions>
         </form>
     );
 };
@@ -1159,14 +1047,6 @@ export const Customer = ({ defaultType, defaultTab }) => {
         [setEditingCustomer, navigate]
     );
 
-    // When Add New clicked
-    const handleAddNew = useCallback(
-        (type = "Farmer") => {
-            setEditingCustomer(null);
-            navigate("/customers/add-customer");
-        },
-        [setEditingCustomer, navigate]
-    );
 
     // When form completes or cancelled
     const handleFormBack = useCallback(
@@ -1185,94 +1065,36 @@ export const Customer = ({ defaultType, defaultTab }) => {
     const partiesCount = useMemo(() => customers.filter((c) => c.customerType === "Party").length, [customers]);
 
     return (
-        <div className="w-full space-y-4 p-1 min-h-[500px]">
-            {/* Top Navigation & Segmented Tabs */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-border/60">
-                <div className="flex items-center gap-3">
-                    <div className="size-10 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
-                        <HiOutlineUsers className="size-5" />
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold text-foreground tracking-tight flex items-center gap-2">
-                            <span>
-                                {activeRouteTab === "farmers"
-                                    ? "Farmers Directory"
-                                    : activeRouteTab === "parties"
-                                        ? "Parties Directory"
-                                        : isEditMode
-                                            ? "Edit Customer"
-                                            : "Add Customer"}
-                            </span>
-                            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                                {customers.length} Accounts
-                            </span>
-                        </h1>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Manage agricultural farmer accounts, commercial B2B party clients, and financial opening balances.
-                        </p>
-                    </div>
-                </div>
-
-                {/* 3 Segmented Navigation Tabs */}
-                <div className="flex items-center bg-muted/60 p-1 rounded-xl border border-border/60 self-start sm:self-auto">
-                    {/* Tab 1: Farmers */}
-                    <button
-                        type="button"
-                        onClick={() => {
-                            if (isEditMode) setEditingCustomer(null);
-                            navigate("/customers/farmers");
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title={
+                    activeRouteTab === "farmers"
+                        ? "Farmers Directory"
+                        : activeRouteTab === "parties"
+                            ? "Parties Directory"
+                            : isEditMode
+                                ? "Edit Customer"
+                                : "Add Customer"
+                }
+                badge={`${customers.length} Accounts`}
+                description="Manage agricultural farmer accounts, commercial B2B party clients, and financial opening balances."
+                tabs={
+                    <PageTabs
+                        value={activeRouteTab}
+                        onChange={(tab) => {
+                            if (tab !== "add-customer" && isEditMode) setEditingCustomer(null);
+                            navigate(`/customers/${tab}`);
                         }}
-                        className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer select-none ${activeRouteTab === "farmers"
-                            ? "bg-background text-foreground shadow-xs border border-border/80"
-                            : "text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        <HiOutlineUser className="w-4 h-4 text-emerald-500" />
-                        <span>Farmers ({farmersCount})</span>
-                    </button>
-
-                    {/* Tab 2: Parties */}
-                    <button
-                        type="button"
-                        onClick={() => {
-                            if (isEditMode) setEditingCustomer(null);
-                            navigate("/customers/parties");
-                        }}
-                        className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer select-none ${activeRouteTab === "parties"
-                            ? "bg-background text-foreground shadow-xs border border-border/80"
-                            : "text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        <HiOutlineBuildingOffice2 className="w-4 h-4 text-blue-500" />
-                        <span>Parties ({partiesCount})</span>
-                    </button>
-
-                    {/* Tab 3: Add / Edit Customer */}
-                    <button
-                        type="button"
-                        onClick={() => {
-                            navigate("/customers/add-customer");
-                        }}
-                        className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer select-none ${activeRouteTab === "add-customer"
-                            ? "bg-background text-foreground shadow-xs border border-border/80"
-                            : "text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        {isEditMode ? (
-                            <>
-                                <HiOutlinePencilSquare className="w-4 h-4 text-amber-500" />
-                                <span>Edit Customer</span>
-                                <span className="size-2 rounded-full bg-amber-500 animate-pulse" />
-                            </>
-                        ) : (
-                            <>
-                                <HiOutlinePlus className="w-4 h-4 text-primary" />
-                                <span>Add Customer</span>
-                            </>
-                        )}
-                    </button>
-                </div>
-            </div>
+                        items={[
+                            { value: "farmers", label: "Farmers", count: farmersCount },
+                            { value: "parties", label: "Parties", count: partiesCount },
+                            isEditMode
+                                ? { value: "add-customer", label: "Edit Customer", status: "Editing" }
+                                : { value: "add-customer", label: "Add Customer" },
+                        ]}
+                    />
+                }
+            />
 
             {/* Central KPI Cards */}
             <CustomerKpiCards customers={customers} />
@@ -1281,7 +1103,6 @@ export const Customer = ({ defaultType, defaultTab }) => {
             {activeRouteTab === "farmers" && (
                 <CustomerList
                     customerTypeFilter="Farmer"
-                    onAddNew={handleAddNew}
                     onEditCustomer={handleEditFromGrid}
                 />
             )}
@@ -1289,7 +1110,6 @@ export const Customer = ({ defaultType, defaultTab }) => {
             {activeRouteTab === "parties" && (
                 <CustomerList
                     customerTypeFilter="Party"
-                    onAddNew={handleAddNew}
                     onEditCustomer={handleEditFromGrid}
                 />
             )}

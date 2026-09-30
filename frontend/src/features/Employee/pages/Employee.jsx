@@ -1,35 +1,35 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import {
-    HiOutlineUser,
     HiOutlinePhone,
     HiOutlineIdentification,
     HiOutlineCreditCard,
-    HiOutlineCurrencyRupee,
-    HiOutlineMapPin,
     HiOutlineArrowLeft,
     HiOutlineCheck,
     HiOutlineArrowPath,
-    HiOutlineUsers,
-    HiOutlinePlus,
     HiOutlineDocumentArrowDown,
     HiOutlinePencilSquare,
     HiOutlineTrash,
     HiOutlineExclamationTriangle,
-    HiOutlineBriefcase,
 } from "react-icons/hi2";
 import { CgSpinner } from "react-icons/cg";
 
 import AgGridTable from "@/components/reusables/AgGridTable";
 import { useEmployee } from "../employeeContext";
 import { exportToExcel } from "@/utils/excelExport";
+import { formatDateToISO } from "@/utils/dateUtils";
 import { errorFormatter } from "@/utils/errorFormatter";
 import { employeeRegisterSchema } from "@/validations/employee.schema";
 import { EMPLOYEE_TYPES, GENDERS, LANGUAGES, QUALIFICATIONS } from "@/validations/constants";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import PageHeader from "@/components/page/PageHeader";
+import PageTabs from "@/components/page/PageTabs";
+import { FormHeader, FormSection, FormActions } from "@/components/form/FormLayout";
+import { FormLabel, FieldError } from "@/components/form/Field";
 import {
     Select,
     SelectContent,
@@ -80,7 +80,7 @@ const DEFAULT_FORM_VALUES = {
 // =========================================================================
 // TAB 1: EMPLOYEES DETAILS (AG GRID TABLE)
 // =========================================================================
-const EmployeeDetails = ({ onAddNew, onEditEmployee }) => {
+const EmployeeDetails = ({ onEditEmployee }) => {
     const {
         employees,
         isLoading,
@@ -92,6 +92,7 @@ const EmployeeDetails = ({ onAddNew, onEditEmployee }) => {
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
+    const gridRef = useRef(null);
 
     // Toggle active status action
     const handleToggleStatus = useCallback(
@@ -143,7 +144,9 @@ const EmployeeDetails = ({ onAddNew, onEditEmployee }) => {
 
     // Export to Excel using ExcelJS
     const handleExportExcel = async () => {
-        if (!employees || employees.length === 0) {
+        // Exactly what the table shows: search, column filters and sort
+        const visibleEmployees = gridRef.current?.getVisibleRows?.() ?? employees;
+        if (!visibleEmployees || visibleEmployees.length === 0) {
             toast.error("No employee data to export.");
             return;
         }
@@ -151,50 +154,48 @@ const EmployeeDetails = ({ onAddNew, onEditEmployee }) => {
         setIsExporting(true);
         try {
             const exportColumns = [
-                { header: "#", key: "index", width: 8, formatter: (_, __, i) => i + 1 },
-                { header: "Employee Name", key: "name", width: 25 },
-                { header: "Type", key: "employeeType", width: 14 },
-                { header: "Contact Number", key: "contact", width: 16 },
-                { header: "Aadhaar Number", key: "adharNo", width: 18 },
-                { header: "PAN Number", key: "panNo", width: 16 },
-                { header: "Gender", key: "gender", width: 12 },
-                { header: "Qualification", key: "qualification", width: 22 },
-                { header: "Language", key: "language", width: 15 },
-                { header: "Nationality", key: "nationality", width: 15 },
+                { header: "#", key: "index", type: "index", formatter: (_, __, i) => i + 1 },
+                { header: "Employee Name", key: "name" },
+                { header: "Type", key: "employeeType" },
+                { header: "Contact Number", key: "contact" },
+                { header: "Aadhaar Number", key: "adharNo" },
+                { header: "PAN Number", key: "panNo" },
+                { header: "Gender", key: "gender" },
+                { header: "Qualification", key: "qualification" },
+                { header: "Language", key: "language" },
+                { header: "Nationality", key: "nationality" },
                 {
                     header: "Per Day (₹)",
                     key: "perDay",
-                    width: 15,
-                    formatter: (val, row) => (row.employeeType === "Worker" && val !== undefined && val !== null ? `₹${Number(val).toLocaleString("en-IN")}` : "-"),
+                    type: "currency",
+                    formatter: (val, row) => (row.employeeType === "Worker" && val !== undefined && val !== null ? Number(val) : null),
                 },
                 {
                     header: "Advance (₹)",
                     key: "advancedAmount",
-                    width: 15,
-                    formatter: (val) => (val !== undefined && val !== null ? `₹${Number(val).toLocaleString("en-IN")}` : "₹0"),
+                    type: "currency",
+                    total: true,
+                    formatter: (val) => Number(val || 0),
+                    tone: (val) => (Number(val) > 0 ? "warning" : undefined),
                 },
                 {
                     header: "Status",
                     key: "isActive",
-                    width: 12,
                     formatter: (val) => (val !== false ? "Active" : "Inactive"),
+                    tone: (v) => (v === "Active" ? "success" : "neutral"),
                 },
-                { header: "Contact Address", key: "contactAddress", width: 35 },
-                { header: "Permanent Address", key: "permanentAddress", width: 35 },
-                {
-                    header: "Joined Date",
-                    key: "createdAt",
-                    width: 16,
-                    formatter: (val) => (val ? new Date(val).toLocaleDateString("en-IN") : "-"),
-                },
+                { header: "Contact Address", key: "contactAddress", width: 36 },
+                { header: "Permanent Address", key: "permanentAddress", width: 36 },
+                { header: "Joined On", key: "createdAt", type: "date" },
             ];
 
             await exportToExcel({
-                data: employees,
+                data: visibleEmployees,
                 columns: exportColumns,
-                fileName: `Swara_Employees_${new Date().toISOString().slice(0, 10)}.xlsx`,
+                fileName: `Employees_Directory_${formatDateToISO(new Date())}`,
                 sheetName: "Employees",
-                title: "SWARA ENTERPRISES - EMPLOYEES DIRECTORY",
+                title: "Employees Directory",
+                filters: [{ label: "Search", value: gridRef.current?.getSearchText?.() }],
             });
 
             toast.success("Excel file exported successfully!");
@@ -463,6 +464,7 @@ const EmployeeDetails = ({ onAddNew, onEditEmployee }) => {
         <div className="w-full space-y-3">
             {/* Grid Table with integrated Toolbar */}
             <AgGridTable
+                ref={gridRef}
                 rowData={employees}
                 columnDefs={columnDefs}
                 isLoading={isLoading}
@@ -509,16 +511,6 @@ const EmployeeDetails = ({ onAddNew, onEditEmployee }) => {
                             </Button>
                         </div>
 
-                        {/* Row 2 on mobile: Add Employee takes full width */}
-                        <Button
-                            type="button"
-                            size="sm"
-                            onClick={onAddNew}
-                            className="h-9 px-4 gap-1.5 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
-                        >
-                            <HiOutlinePlus className="w-4 h-4" />
-                            <span>Add Employee</span>
-                        </Button>
                     </div>
                 }
             />
@@ -697,46 +689,30 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
     const permanentAddressField = register("permanentAddress");
 
     return (
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 pb-8" noValidate>
-            {/* Form Banner Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-border/70 bg-card/60">
-                <div>
-                    <h2 className="text-base font-bold text-foreground">
-                        {isEditMode ? `Edit Profile: ${editingEmployee?.name || "Employee"}` : "New Employee Registration"}
-                    </h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                        {isEditMode
-                            ? "Modify personal details, daily wage structures, and address information."
-                            : "Enter complete staff profile information to onboard and activate wages."}
-                    </p>
-                </div>
-                <div className="flex items-center gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={onCancel}
-                        className="h-8 px-3 text-xs gap-1.5 cursor-pointer"
-                    >
-                        <HiOutlineArrowLeft className="w-3.5 h-3.5" />
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pb-8" noValidate>
+            <FormHeader
+                title={isEditMode ? `Edit Profile: ${editingEmployee?.name || "Employee"}` : "New Employee Registration"}
+                description={
+                    isEditMode
+                        ? "Modify personal details, daily wage structures, and address information."
+                        : "Enter complete staff profile information to onboard and activate wages."
+                }
+                actions={
+                    <Button type="button" variant="outline" size="sm" onClick={onCancel} className="cursor-pointer">
+                        <HiOutlineArrowLeft className="size-3.5" />
                         <span>Cancel & Back</span>
                     </Button>
-                </div>
-            </div>
+                }
+            />
 
-            {/* Section 1: Employment & Role Classification */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-foreground border-b border-border/50 pb-2.5">
-                    <HiOutlineBriefcase className="w-4 h-4 text-primary" />
-                    <span>Role & Employment Category</span>
-                </div>
+            <FormSection title="Role & Employment Category">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {/* Employee Type */}
                     <div>
-                        <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Employee Type <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel required>
+                            Employee Type
+                        </FormLabel>
                         <Controller
                             name="employeeType"
                             control={control}
@@ -748,7 +724,7 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                         field.onChange(val);
                                     }}
                                 >
-                                    <SelectTrigger className={errors.employeeType ? "border-red-500" : ""}>
+                                    <SelectTrigger className={errors.employeeType ? "border-destructive" : ""}>
                                         <SelectValue placeholder="Select Type" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -762,9 +738,9 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                             )}
                         />
                         {errors.employeeType && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.employeeType.message}
-                            </p>
+                            </FieldError>
                         )}
                         <p className="mt-1 text-[11px] text-muted-foreground">
                             {employeeTypeValue === "Worker"
@@ -775,39 +751,34 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
 
                     {/* Full Name */}
                     <div className="sm:col-span-2">
-                        <label htmlFor="name" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Full Name <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel htmlFor="name" required>
+                            Full Name
+                        </FormLabel>
                         <Input
                             id="name"
                             type="text"
                             placeholder="e.g. Ramesh Shankar Patil"
                             {...nameField}
                             onChange={handleFieldChange("name", nameField)}
-                            className={errors.name ? "border-red-500 focus-visible:ring-red-500/20" : ""}
+                            className={errors.name ? "border-destructive focus-visible:ring-destructive/20" : ""}
                         />
                         {errors.name && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.name.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
                 </div>
-            </div>
+            </FormSection>
 
-            {/* Section 2: Personal & Demographic Info */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-foreground border-b border-border/50 pb-2.5">
-                    <HiOutlineUser className="w-4 h-4 text-primary" />
-                    <span>Personal Information</span>
-                </div>
+            <FormSection title="Personal Information">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     {/* Gender */}
                     <div>
-                        <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Gender <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel required>
+                            Gender
+                        </FormLabel>
                         <Controller
                             name="gender"
                             control={control}
@@ -819,7 +790,7 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                         field.onChange(val);
                                     }}
                                 >
-                                    <SelectTrigger className={errors.gender ? "border-red-500" : ""}>
+                                    <SelectTrigger className={errors.gender ? "border-destructive" : ""}>
                                         <SelectValue placeholder="Select Gender" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -833,17 +804,17 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                             )}
                         />
                         {errors.gender && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.gender.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
 
                     {/* Qualification */}
                     <div>
-                        <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Qualification <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel required>
+                            Qualification
+                        </FormLabel>
                         <Controller
                             name="qualification"
                             control={control}
@@ -855,7 +826,7 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                         field.onChange(val);
                                     }}
                                 >
-                                    <SelectTrigger className={errors.qualification ? "border-red-500" : ""}>
+                                    <SelectTrigger className={errors.qualification ? "border-destructive" : ""}>
                                         <SelectValue placeholder="Select Qualification" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -869,17 +840,17 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                             )}
                         />
                         {errors.qualification && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.qualification.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
 
                     {/* Language */}
                     <div>
-                        <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Primary Language <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel required>
+                            Primary Language
+                        </FormLabel>
                         <Controller
                             name="language"
                             control={control}
@@ -891,7 +862,7 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                         field.onChange(val);
                                     }}
                                 >
-                                    <SelectTrigger className={errors.language ? "border-red-500" : ""}>
+                                    <SelectTrigger className={errors.language ? "border-destructive" : ""}>
                                         <SelectValue placeholder="Select Language" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -905,17 +876,17 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                             )}
                         />
                         {errors.language && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.language.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
 
                     {/* Nationality */}
                     <div>
-                        <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Nationality <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel required>
+                            Nationality
+                        </FormLabel>
                         <Controller
                             name="nationality"
                             control={control}
@@ -927,7 +898,7 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                         field.onChange(val);
                                     }}
                                 >
-                                    <SelectTrigger className={errors.nationality ? "border-red-500" : ""}>
+                                    <SelectTrigger className={errors.nationality ? "border-destructive" : ""}>
                                         <SelectValue placeholder="Select Nationality" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -937,27 +908,22 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                             )}
                         />
                         {errors.nationality && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.nationality.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
                 </div>
-            </div>
+            </FormSection>
 
-            {/* Section 3: Contact & Identification Documents */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-foreground border-b border-border/50 pb-2.5">
-                    <HiOutlineIdentification className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
-                    <span>Identification & Contact</span>
-                </div>
+            <FormSection title="Identification & Contact">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {/* Contact Number */}
                     <div>
-                        <label htmlFor="contact" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Mobile Number <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel htmlFor="contact" required>
+                            Mobile Number
+                        </FormLabel>
                         <div className="relative">
                             <HiOutlinePhone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
                             <Input
@@ -967,21 +933,21 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                 placeholder="10-digit mobile"
                                 {...contactField}
                                 onChange={handleFieldChange("contact", contactField)}
-                                className={`pl-9.5 ${errors.contact ? "border-red-500 focus-visible:ring-red-500/20" : ""}`}
+                                className={`pl-9.5 ${errors.contact ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
                             />
                         </div>
                         {errors.contact && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.contact.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
 
                     {/* Aadhaar Number */}
                     <div>
-                        <label htmlFor="adharNo" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Aadhaar Card Number <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel htmlFor="adharNo" required>
+                            Aadhaar Card Number
+                        </FormLabel>
                         <div className="relative">
                             <HiOutlineIdentification className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
                             <Input
@@ -991,21 +957,21 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                 placeholder="12-digit Aadhaar number"
                                 {...adharNoField}
                                 onChange={handleFieldChange("adharNo", adharNoField)}
-                                className={`pl-9.5 ${errors.adharNo ? "border-red-500 focus-visible:ring-red-500/20" : ""}`}
+                                className={`pl-9.5 ${errors.adharNo ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
                             />
                         </div>
                         {errors.adharNo && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.adharNo.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
 
                     {/* PAN Number */}
                     <div>
-                        <label htmlFor="panNo" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            PAN Card Number <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel htmlFor="panNo" required>
+                            PAN Card Number
+                        </FormLabel>
                         <div className="relative">
                             <HiOutlineCreditCard className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
                             <Input
@@ -1018,31 +984,26 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                     e.target.value = e.target.value.toUpperCase();
                                     handleFieldChange("panNo", panNoField)(e);
                                 }}
-                                className={`pl-9.5 uppercase ${errors.panNo ? "border-red-500 focus-visible:ring-red-500/20" : ""}`}
+                                className={`pl-9.5 uppercase ${errors.panNo ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
                             />
                         </div>
                         {errors.panNo && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.panNo.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
                 </div>
-            </div>
+            </FormSection>
 
-            {/* Section 4: Wages & Financials */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-foreground border-b border-border/50 pb-2.5">
-                    <HiOutlineCurrencyRupee className="w-4 h-4 text-primary" />
-                    <span>Compensation & Advance Financials</span>
-                </div>
+            <FormSection title="Compensation & Advance Financials">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Per Day Wage (Conditional on Worker) */}
                     <div>
-                        <label htmlFor="perDay" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Per Day Rate (₹) {employeeTypeValue === "Worker" && <span className="text-red-500">*</span>}
-                        </label>
+                        <FormLabel htmlFor="perDay">
+                            Per Day Rate (₹) {employeeTypeValue === "Worker" && <span className="text-destructive">*</span>}
+                        </FormLabel>
                         <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
                                 ₹
@@ -1058,7 +1019,7 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                 className={`pl-7 ${employeeTypeValue === "Cleaner"
                                     ? "bg-muted/50 cursor-not-allowed text-muted-foreground"
                                     : errors.perDay
-                                        ? "border-red-500 focus-visible:ring-red-500/20"
+                                        ? "border-destructive focus-visible:ring-destructive/20"
                                         : ""
                                     }`}
                             />
@@ -1068,17 +1029,17 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                 Per day wage is not applicable for Cleaners (Handled via fixed monthly payroll).
                             </p>
                         ) : errors.perDay ? (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.perDay.message}
-                            </p>
+                            </FieldError>
                         ) : null}
                     </div>
 
                     {/* Initial Advance Balance */}
                     <div>
-                        <label htmlFor="advancedAmount" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Initial Advance Balance (₹) <span className="text-red-500">*</span>
-                        </label>
+                        <FormLabel htmlFor="advancedAmount" required>
+                            Initial Advance Balance (₹)
+                        </FormLabel>
                         <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
                                 ₹
@@ -1090,109 +1051,93 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                 placeholder="0.00"
                                 {...advancedAmountField}
                                 onChange={handleFieldChange("advancedAmount", advancedAmountField)}
-                                className={`pl-7 ${errors.advancedAmount ? "border-red-500 focus-visible:ring-red-500/20" : ""}`}
+                                className={`pl-7 ${errors.advancedAmount ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
                             />
                         </div>
                         {errors.advancedAmount && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.advancedAmount.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
                 </div>
-            </div>
+            </FormSection>
 
-            {/* Section 5: Address Information */}
-            <div className="bg-card border border-border/80 rounded-xl p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center justify-between border-b border-border/50 pb-2.5">
-                    <div className="flex items-center gap-2 text-sm font-bold text-foreground">
-                        <HiOutlineMapPin className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                        <span>Address Details</span>
-                    </div>
+            <FormSection
+                title="Address Details"
+                actions={
                     <button
                         type="button"
                         onClick={handleCopyAddress}
-                        className="text-xs font-semibold text-primary hover:underline cursor-pointer flex items-center gap-1"
+                        className="cursor-pointer text-xs font-semibold text-primary hover:underline"
                     >
                         Copy Contact to Permanent Address
                     </button>
-                </div>
+                }
+            >
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Contact Address */}
                     <div>
-                        <label htmlFor="contactAddress" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Contact / Local Address <span className="text-red-500">*</span>
-                        </label>
-                        <textarea
+                        <FormLabel htmlFor="contactAddress" required>
+                            Contact / Local Address
+                        </FormLabel>
+                        <Textarea
                             id="contactAddress"
                             rows={3}
                             placeholder="Enter current local residential address (3-150 characters)"
                             {...contactAddressField}
                             onChange={handleFieldChange("contactAddress", contactAddressField)}
-                            className={`w-full rounded-md border bg-transparent p-3 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground focus:border-ring focus:ring-1 focus:ring-ring resize-none dark:bg-input/30 ${errors.contactAddress ? "border-red-500 focus:border-red-500 focus:ring-red-500/20" : "border-input"
-                                }`}
+                            aria-invalid={Boolean(errors.contactAddress)}
                         />
                         {errors.contactAddress && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.contactAddress.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
 
                     {/* Permanent Address */}
                     <div>
-                        <label htmlFor="permanentAddress" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                            Permanent / Native Address <span className="text-red-500">*</span>
-                        </label>
-                        <textarea
+                        <FormLabel htmlFor="permanentAddress" required>
+                            Permanent / Native Address
+                        </FormLabel>
+                        <Textarea
                             id="permanentAddress"
                             rows={3}
                             placeholder="Enter native permanent address (3-150 characters)"
                             {...permanentAddressField}
                             onChange={handleFieldChange("permanentAddress", permanentAddressField)}
-                            className={`w-full rounded-md border bg-transparent p-3 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground focus:border-ring focus:ring-1 focus:ring-ring resize-none dark:bg-input/30 ${errors.permanentAddress ? "border-red-500 focus:border-red-500 focus:ring-red-500/20" : "border-input"
-                                }`}
+                            aria-invalid={Boolean(errors.permanentAddress)}
                         />
                         {errors.permanentAddress && (
-                            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                            <FieldError>
                                 {errors.permanentAddress.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
                 </div>
-            </div>
+            </FormSection>
 
-            {/* Form Actions */}
-            <div className="flex items-center justify-end gap-3 pt-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    onClick={handleReset}
-                    className="h-10 px-4 text-xs font-semibold cursor-pointer gap-1.5"
-                >
-                    <HiOutlineArrowPath className="w-4 h-4" />
+            <FormActions className="rounded-xl border border-border bg-card px-5 py-3.5 shadow-2xs sm:px-6">
+                <Button type="button" variant="outline" onClick={handleReset} className="cursor-pointer px-4">
+                    <HiOutlineArrowPath className="size-4" />
                     <span>Reset</span>
                 </Button>
-
-                <Button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="h-10 px-6 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer gap-2 disabled:opacity-60"
-                >
+                <Button type="submit" disabled={isSubmitting} className="cursor-pointer px-4">
                     {isSubmitting ? (
                         <>
-                            <CgSpinner className="w-4 h-4 animate-spin" />
+                            <CgSpinner className="size-4 animate-spin" />
                             <span>{isEditMode ? "Updating..." : "Saving..."}</span>
                         </>
                     ) : (
                         <>
-                            <HiOutlineCheck className="w-4 h-4" />
+                            <HiOutlineCheck className="size-4" />
                             <span>{isEditMode ? "Update Employee" : "Save Employee"}</span>
                         </>
                     )}
                 </Button>
-            </div>
+            </FormActions>
         </form>
     );
 };
@@ -1215,11 +1160,6 @@ const Employee = () => {
         [setEditingEmployee]
     );
 
-    // When Add New clicked
-    const handleAddNew = useCallback(() => {
-        setEditingEmployee(null);
-        setActiveTab("form");
-    }, [setEditingEmployee]);
 
     // When form completes or cancelled
     const handleFormBack = useCallback(() => {
@@ -1228,70 +1168,31 @@ const Employee = () => {
     }, [setEditingEmployee]);
 
     return (
-        <div className="w-full space-y-4 p-1 min-h-[500px]">
-            {/* Top Navigation & Segmented Tabs */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-border/60">
-                <div className="flex items-center gap-3">
-                    <div className="size-10 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
-                        <HiOutlineUsers className="size-5" />
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold text-foreground tracking-tight flex items-center gap-2">
-                            <span>Employees Management</span>
-                            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                                {employees.length} Staff
-                            </span>
-                        </h1>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Manage staff profiles, role classifications, daily wages, and contact records.
-                        </p>
-                    </div>
-                </div>
-
-                {/* Segmented Pill Tabs */}
-                <div className="flex items-center bg-muted/60 p-1 rounded-xl border border-border/60 self-start sm:self-auto">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            if (isEditMode) setEditingEmployee(null);
-                            setActiveTab("list");
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Employees Management"
+                badge={`${employees.length} Staff`}
+                description="Manage staff profiles, role classifications, daily wages, and contact records."
+                tabs={
+                    <PageTabs
+                        value={activeTab}
+                        onChange={(tab) => {
+                            if (tab === "list" && isEditMode) setEditingEmployee(null);
+                            setActiveTab(tab);
                         }}
-                        className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer select-none ${activeTab === "list"
-                            ? "bg-background text-foreground shadow-xs border border-border/80"
-                            : "text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        <HiOutlineUsers className="w-4 h-4 text-primary" />
-                        <span>Employees List</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab("form")}
-                        className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer select-none ${activeTab === "form"
-                            ? "bg-background text-foreground shadow-xs border border-border/80"
-                            : "text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        {isEditMode ? (
-                            <>
-                                <HiOutlinePencilSquare className="w-4 h-4 text-amber-500" />
-                                <span>Edit Employee</span>
-                                <span className="size-2 rounded-full bg-amber-500 animate-pulse" />
-                            </>
-                        ) : (
-                            <>
-                                <HiOutlinePlus className="w-4 h-4 text-primary" />
-                                <span>Add Employee</span>
-                            </>
-                        )}
-                    </button>
-                </div>
-            </div>
+                        items={[
+                            { value: "list", label: "Employees List", count: employees.length },
+                            isEditMode
+                                ? { value: "form", label: "Edit Employee", status: "Editing" }
+                                : { value: "form", label: "Add Employee" },
+                        ]}
+                    />
+                }
+            />
 
             {/* Content Tabs */}
             {activeTab === "list" ? (
-                <EmployeeDetails onAddNew={handleAddNew} onEditEmployee={handleEditFromGrid} />
+                <EmployeeDetails onEditEmployee={handleEditFromGrid} />
             ) : (
                 <AddEmployeeForm
                     key={editingEmployee?._id || editingEmployee?.id || "create"}

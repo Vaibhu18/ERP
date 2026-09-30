@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useForm, Controller, useFieldArray, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -12,28 +12,26 @@ import {
     HiOutlineTrash,
     HiOutlineCheck,
     HiOutlineArrowLeft,
-    HiOutlineUser,
-    HiOutlineCreditCard,
     HiOutlineCurrencyRupee,
     HiOutlineMapPin,
     HiOutlinePhone,
     HiOutlineEye,
-    HiOutlineShoppingBag,
     HiOutlineInformationCircle,
     HiOutlineCheckCircle,
     HiOutlineClock,
     HiOutlineExclamationTriangle,
-    HiOutlineDocumentText,
 } from "react-icons/hi2";
 import { CgSpinner } from "react-icons/cg";
 
 import AgGridTable from "@/components/reusables/AgGridTable";
 import DateFilter from "@/components/reusables/DateFilter";
+import FilterBar, { FilterSelect } from "@/components/page/FilterBar";
+import { PAYMENT_STATUS_OPTIONS, BILL_TYPE_OPTIONS, optionLabel } from "@/config/filters";
 import { usePurchase } from "../purchaseContext";
 import { useAuth } from "@/features/auth/authContext";
 import { customerService } from "@/features/customer/customer.service";
 import { productService } from "@/features/production/product.service";
-import { exportToExcel } from "@/utils/excelExport";
+import { exportToExcel, describeDateRange } from "@/utils/excelExport";
 import { errorFormatter } from "@/utils/errorFormatter";
 import { formatDateToISO } from "@/utils/dateUtils";
 import { purchaseSchema } from "@/validations/purchase.schema";
@@ -41,6 +39,12 @@ import { BILL_TYPES, PAYMENT_MODES } from "@/validations/constants";
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
+import { formatINR } from "@/utils/format";
+import PageHeader from "@/components/page/PageHeader";
+import PageTabs from "@/components/page/PageTabs";
+import { FormHeader, FormSection, FormActions } from "@/components/form/FormLayout";
+import { FormLabel, FieldError } from "@/components/form/Field";
 import {
     Select,
     SelectContent,
@@ -111,86 +115,45 @@ const PurchaseKpiCards = ({ purchases = [] }) => {
     }, [purchases]);
 
     return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            {/* 1. Total Bills */}
-            <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-2xs flex items-center justify-between">
-                <div className="min-w-0 flex-1 pr-2">
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block truncate">
-                        Total Purchase Bills
-                    </span>
-                    <h3 className="text-lg sm:text-xl font-bold text-foreground mt-0.5 truncate">
-                        {stats.totalCount}
-                    </h3>
-                    <p className="text-[11px] text-muted-foreground mt-1 truncate">
-                        {stats.gstBillsCount} GST • {stats.totalCount - stats.gstBillsCount} Normal
-                    </p>
-                </div>
-                <div className="size-9 sm:size-10 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
-                    <HiOutlineReceiptPercent className="size-5" />
-                </div>
-            </div>
-
-            {/* 2. Total Procurement Spend */}
-            <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-2xs flex items-center justify-between">
-                <div className="min-w-0 flex-1 pr-2">
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block truncate">
-                        Total Purchases
-                    </span>
-                    <h3 className="text-lg sm:text-xl font-bold text-foreground mt-0.5 truncate">
-                        ₹{stats.totalSpent.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </h3>
-                    <p className="text-[11px] text-purple-600 dark:text-purple-400 mt-1 font-medium truncate">
-                        Gross procurement volume
-                    </p>
-                </div>
-                <div className="size-9 sm:size-10 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-600 flex items-center justify-center shrink-0">
-                    <HiOutlineCurrencyRupee className="size-5" />
-                </div>
-            </div>
-
-            {/* 3. Settled & Paid Out */}
-            <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-2xs flex items-center justify-between">
-                <div className="min-w-0 flex-1 pr-2">
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block truncate">
-                        Paid Out
-                    </span>
-                    <h3 className="text-lg sm:text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 truncate">
-                        ₹{stats.paidAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </h3>
-                    <p className="text-[11px] text-muted-foreground mt-1 truncate">
-                        {stats.paidCount} settled bills
-                    </p>
-                </div>
-                <div className="size-9 sm:size-10 rounded-xl bg-teal-500/10 border border-teal-500/20 text-teal-600 flex items-center justify-center shrink-0">
-                    <HiOutlineCheckCircle className="size-5" />
-                </div>
-            </div>
-
-            {/* 4. Accounts Payable */}
-            <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-2xs flex items-center justify-between">
-                <div className="min-w-0 flex-1 pr-2">
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block truncate">
-                        Payable / Credit
-                    </span>
-                    <h3 className="text-lg sm:text-xl font-bold text-rose-600 dark:text-rose-400 mt-0.5 truncate">
-                        ₹{stats.unpaidAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </h3>
-                    <p className="text-[11px] text-rose-500 font-medium mt-1 truncate">
-                        {stats.unpaidCount} credit payables
-                    </p>
-                </div>
-                <div className="size-9 sm:size-10 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 flex items-center justify-center shrink-0">
-                    <HiOutlineClock className="size-5" />
-                </div>
-            </div>
-        </div>
+        <StatGrid>
+            <StatCard
+                label="Total Purchase Bills"
+                value={stats.totalCount}
+                caption={`${stats.gstBillsCount} GST · ${stats.totalCount - stats.gstBillsCount} Normal`}
+                icon={HiOutlineReceiptPercent}
+                tone="brand"
+            />
+            <StatCard
+                label="Total Purchases"
+                value={formatINR(stats.totalSpent)}
+                caption="Gross procurement volume"
+                icon={HiOutlineCurrencyRupee}
+                tone="purple"
+            />
+            <StatCard
+                label="Paid Out"
+                value={formatINR(stats.paidAmount)}
+                caption={`${stats.paidCount} settled bills`}
+                icon={HiOutlineCheckCircle}
+                tone="success"
+                highlight
+            />
+            <StatCard
+                label="Payable / Credit"
+                value={formatINR(stats.unpaidAmount)}
+                caption={`${stats.unpaidCount} credit payables`}
+                icon={HiOutlineClock}
+                tone="danger"
+                highlight
+            />
+        </StatGrid>
     );
 };
 
 // =========================================================================
 // TAB 1: BILLS LIST (AG GRID TABLE)
 // =========================================================================
-const BillsList = ({ onAddNew, onEditBill, onViewBill }) => {
+const BillsList = ({ onEditBill, onViewBill }) => {
     const { purchases, isLoading, getPurchases, deletePurchase, dateRange, setDateRange } = usePurchase();
     const { user } = useAuth();
 
@@ -199,6 +162,7 @@ const BillsList = ({ onAddNew, onEditBill, onViewBill }) => {
     const [isExporting, setIsExporting] = useState(false);
     const [statusFilter, setStatusFilter] = useState("ALL"); // ALL | PAID | UNPAID
     const [typeFilter, setTypeFilter] = useState("ALL"); // ALL | Normal | GST
+    const gridRef = useRef(null);
 
     // Filtered purchases based on status and bill type
     const filteredPurchases = useMemo(() => {
@@ -230,13 +194,15 @@ const BillsList = ({ onAddNew, onEditBill, onViewBill }) => {
 
     // Export to Excel
     const handleExport = async () => {
-        if (!purchases.length) {
+        // Exactly what the table shows: status/bill-type filters + table search, column filters and sort
+        const visiblePurchases = gridRef.current?.getVisibleRows?.() ?? filteredPurchases;
+        if (!visiblePurchases.length) {
             toast.info("No purchase records to export.");
             return;
         }
         setIsExporting(true);
         try {
-            const exportData = purchases.map((p, idx) => {
+            const exportData = visiblePurchases.map((p, idx) => {
                 const customer = p.custId || {};
                 const supplierName =
                     customer.customerType === "Party"
@@ -254,38 +220,48 @@ const BillsList = ({ onAddNew, onEditBill, onViewBill }) => {
                 return {
                     sr: idx + 1,
                     billId: String(p._id || "").slice(-8).toUpperCase(),
-                    date: p.date ? new Date(p.date).toLocaleDateString("en-IN") : "",
+                    date: p.date,
                     supplier: supplierName,
                     supplierType: customer.customerType || "Supplier",
-                    contact: customer.contact || "N/A",
+                    contact: customer.contact || "",
                     billType: p.billType || "Normal",
                     items: itemsSummary,
-                    discount: Number(p.discount || 0).toFixed(2),
-                    totalAmount: Number(p.totalAmount || 0).toFixed(2),
+                    discount: Number(p.discount || 0),
+                    totalAmount: Number(p.totalAmount || 0),
                     status: p.isPaid ? `Paid (${p.transactionMode || "Cash"})` : "Unpaid / Credit",
-                    createdBy: p.createdBy?.name || "N/A",
+                    createdBy: p.createdBy?.name || "",
                 };
             });
 
             await exportToExcel({
                 data: exportData,
                 columns: [
-                    { header: "#", key: "sr", width: 8 },
-                    { header: "Bill ID", key: "billId", width: 14 },
-                    { header: "Date", key: "date", width: 14 },
-                    { header: "Supplier Name", key: "supplier", width: 25 },
-                    { header: "Supplier Type", key: "supplierType", width: 16 },
-                    { header: "Contact", key: "contact", width: 16 },
-                    { header: "Bill Type", key: "billType", width: 14 },
-                    { header: "Line Items", key: "items", width: 40 },
-                    { header: "Discount (₹)", key: "discount", width: 14 },
-                    { header: "Grand Total (₹)", key: "totalAmount", width: 16 },
-                    { header: "Payment Status", key: "status", width: 18 },
-                    { header: "Recorded By", key: "createdBy", width: 18 },
+                    { header: "#", key: "sr", type: "index" },
+                    { header: "Bill ID", key: "billId" },
+                    { header: "Date", key: "date", type: "date" },
+                    { header: "Supplier", key: "supplier" },
+                    { header: "Supplier Type", key: "supplierType" },
+                    { header: "Contact", key: "contact" },
+                    { header: "Bill Type", key: "billType", tone: (value) => (value === "GST" ? "info" : "neutral") },
+                    { header: "Line Items", key: "items", width: 44 },
+                    { header: "Discount (₹)", key: "discount", type: "currency", total: true },
+                    { header: "Grand Total (₹)", key: "totalAmount", type: "currency", total: true },
+                    {
+                        header: "Payment Status",
+                        key: "status",
+                        tone: (value) => (String(value).startsWith("Paid") ? "success" : "danger"),
+                    },
+                    { header: "Recorded By", key: "createdBy" },
                 ],
-                fileName: `Purchase_Bills_${dateRange.startDate}_to_${dateRange.endDate}.xlsx`,
+                fileName: `Purchase_Bills_${dateRange.startDate}_to_${dateRange.endDate}`,
                 sheetName: "Purchase Bills",
-                title: `SWARA ENTERPRISES - PROCUREMENT & PURCHASE DIRECTORY (${dateRange.startDate} to ${dateRange.endDate})`,
+                title: "Purchase Bills",
+                filters: [
+                    { label: "Period", value: describeDateRange(dateRange.startDate, dateRange.endDate) },
+                    { label: "Status", value: optionLabel(PAYMENT_STATUS_OPTIONS, statusFilter) },
+                    { label: "Bill type", value: optionLabel(BILL_TYPE_OPTIONS, typeFilter) },
+                    { label: "Search", value: gridRef.current?.getSearchText?.() },
+                ],
             });
             toast.success("Excel sheet generated successfully!");
         } catch (err) {
@@ -568,57 +544,22 @@ const BillsList = ({ onAddNew, onEditBill, onViewBill }) => {
             {/* KPI Cards */}
             <PurchaseKpiCards purchases={purchases} />
 
-            {/* Filter Bar */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 rounded-xl border border-border/70 bg-card/60">
-                <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full md:w-auto">
-                    <DateFilter
-                        value={dateRange}
-                        onChange={(newRange) => {
-                            setDateRange(newRange);
-                            getPurchases(newRange);
-                        }}
-                    />
-
-                    {/* Status Filter */}
-                    <Select value={statusFilter} onValueChange={setStatusFilter}>
-                        <SelectTrigger className="h-9 text-xs font-semibold bg-card border-border/80 rounded-lg w-full sm:w-[140px]">
-                            <SelectValue placeholder="Status" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-xl border-border/80">
-                            <SelectItem value="ALL" className="text-xs py-1.5 cursor-pointer">
-                                All Statuses
-                            </SelectItem>
-                            <SelectItem value="PAID" className="text-xs py-1.5 cursor-pointer text-emerald-600 font-semibold">
-                                Paid Bills
-                            </SelectItem>
-                            <SelectItem value="UNPAID" className="text-xs py-1.5 cursor-pointer text-red-600 font-semibold">
-                                Unpaid / Credit
-                            </SelectItem>
-                        </SelectContent>
-                    </Select>
-
-                    {/* Bill Type Filter */}
-                    <Select value={typeFilter} onValueChange={setTypeFilter}>
-                        <SelectTrigger className="h-9 text-xs font-semibold bg-card border-border/80 rounded-lg w-full sm:w-[130px]">
-                            <SelectValue placeholder="Bill Type" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-xl border-border/80">
-                            <SelectItem value="ALL" className="text-xs py-1.5 cursor-pointer">
-                                All Bill Types
-                            </SelectItem>
-                            <SelectItem value="Normal" className="text-xs py-1.5 cursor-pointer font-medium">
-                                Normal Bills
-                            </SelectItem>
-                            <SelectItem value="GST" className="text-xs py-1.5 cursor-pointer text-purple-600 font-semibold">
-                                GST Bills
-                            </SelectItem>
-                        </SelectContent>
-                    </Select>
-                </div>
-            </div>
+            <FilterBar>
+                <DateFilter
+                    className="contents"
+                    value={dateRange}
+                    onChange={(newRange) => {
+                        setDateRange(newRange);
+                        getPurchases(newRange);
+                    }}
+                />
+                <FilterSelect label="Payment status" value={statusFilter} onChange={setStatusFilter} options={PAYMENT_STATUS_OPTIONS} />
+                <FilterSelect label="Bill type" value={typeFilter} onChange={setTypeFilter} options={BILL_TYPE_OPTIONS} />
+            </FilterBar>
 
             {/* Table with Toolbar */}
             <AgGridTable
+                ref={gridRef}
                 rowData={filteredPurchases}
                 columnDefs={columnDefs}
                 isLoading={isLoading}
@@ -651,7 +592,7 @@ const BillsList = ({ onAddNew, onEditBill, onViewBill }) => {
                                 variant="outline"
                                 size="sm"
                                 onClick={handleExport}
-                                disabled={isExporting || purchases.length === 0}
+                                disabled={isExporting || filteredPurchases.length === 0}
                                 className="h-9 px-3 gap-1.5 text-xs font-semibold cursor-pointer justify-center rounded-lg border-border/80 shadow-xs w-full sm:w-auto"
                                 title="Export to Excel Spreadsheet"
                             >
@@ -664,15 +605,6 @@ const BillsList = ({ onAddNew, onEditBill, onViewBill }) => {
                             </Button>
                         </div>
 
-                        <Button
-                            type="button"
-                            size="sm"
-                            onClick={onAddNew}
-                            className="h-9 px-4 gap-1.5 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
-                        >
-                            <HiOutlinePlus className="w-4 h-4" />
-                            <span>Add Purchase Bill</span>
-                        </Button>
                     </div>
                 }
             />
@@ -992,51 +924,37 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
     }
 
     return (
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 sm:space-y-5 pb-8" noValidate>
-            {/* Header Banner */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-xl border border-border/70 bg-card/60">
-                <div>
-                    <h2 className="text-sm sm:text-base font-bold text-foreground flex items-center gap-2 flex-wrap">
-                        <span>{isEditMode ? "Edit Purchase Bill" : "Generate Purchase Bill"}</span>
-                        {isEditMode && (
-                            <span className="font-mono text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-md">
-                                #{String(editingPurchase?._id || "").slice(-8).toUpperCase()}
-                            </span>
-                        )}
-                    </h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                        {isEditMode
-                            ? "Modify line items, prices, and tax breakdown (allowed within 48h of bill generation)."
-                            : "Record procurement of goods, calculate GST breakdown, and update supplier payable balances."}
-                    </p>
-                </div>
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={onCancel}
-                        className="h-8 px-3 text-xs gap-1.5 cursor-pointer w-full sm:w-auto justify-center"
-                    >
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pb-8" noValidate>
+            <FormHeader
+                title={isEditMode ? "Edit Purchase Bill" : "Generate Purchase Bill"}
+                badge={
+                    isEditMode && (
+                        <span className="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-xs font-semibold text-primary">
+                            #{String(editingPurchase?._id || "").slice(-8).toUpperCase()}
+                        </span>
+                    )
+                }
+                description={
+                    isEditMode
+                        ? "Modify line items, prices, and tax breakdown (allowed within 48h of bill generation)."
+                        : "Record procurement of goods, calculate GST breakdown, and update supplier payable balances."
+                }
+                actions={
+                    <Button type="button" variant="outline" size="sm" onClick={onCancel} className="cursor-pointer">
                         <HiOutlineArrowLeft className="size-3.5" />
                         <span>Cancel & Back</span>
                     </Button>
-                </div>
-            </div>
+                }
+            />
 
-            {/* SECTION 1: SUPPLIER & BILL CONFIGURATION */}
-            <div className="p-3.5 sm:p-5 rounded-2xl border border-border/80 bg-card space-y-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                    <HiOutlineUser className="size-4 text-primary" />
-                    <span>1. Bill & Supplier Information</span>
-                </h3>
+            <FormSection title="Bill & Supplier Information">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
                     {/* Bill Date */}
                     <div>
-                        <label className="text-xs font-bold text-foreground block mb-1.5">
-                            Purchase Date <span className="text-rose-500">*</span>
-                        </label>
+                        <FormLabel required>
+                            Purchase Date
+                        </FormLabel>
                         <Input
                             type="date"
                             {...register("date")}
@@ -1044,17 +962,17 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                             className="h-9 text-xs"
                         />
                         {errors.date && (
-                            <p className="text-[11px] text-rose-500 font-medium mt-1">
+                            <FieldError>
                                 {errors.date.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
 
                     {/* Supplier Select */}
                     <div>
-                        <label className="text-xs font-bold text-foreground block mb-1.5">
-                            Supplier / Vendor <span className="text-rose-500">*</span>
-                        </label>
+                        <FormLabel required>
+                            Supplier / Vendor
+                        </FormLabel>
                         <Controller
                             control={control}
                             name="custId"
@@ -1097,17 +1015,17 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                             )}
                         />
                         {errors.custId && (
-                            <p className="text-[11px] text-rose-500 font-medium mt-1">
+                            <FieldError>
                                 {errors.custId.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
 
                     {/* Bill Type (Normal / GST) */}
                     <div className="sm:col-span-2 lg:col-span-1">
-                        <label className="text-xs font-bold text-foreground block mb-1.5">
-                            Bill Type <span className="text-rose-500">*</span>
-                        </label>
+                        <FormLabel required>
+                            Bill Type
+                        </FormLabel>
                         <Controller
                             control={control}
                             name="billType"
@@ -1131,9 +1049,9 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                             )}
                         />
                         {errors.billType && (
-                            <p className="text-[11px] text-rose-500 font-medium mt-1">
+                            <FieldError>
                                 {errors.billType.message}
-                            </p>
+                            </FieldError>
                         )}
                     </div>
                 </div>
@@ -1177,23 +1095,12 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                         </div>
                     </div>
                 )}
-            </div>
+            </FormSection>
 
-            {/* SECTION 2: LINE ITEMS */}
-            <div className="p-3.5 sm:p-5 rounded-2xl border border-border/80 bg-card space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                        <HiOutlineShoppingBag className="size-4 text-primary" />
-                        <span>2. Purchase Line Items</span>
-                        <span className="text-[10px] font-semibold bg-primary/10 text-primary px-2 py-0.5 rounded-full lowercase">
-                            {fields.length} {fields.length === 1 ? "item" : "items"}
-                        </span>
-                    </h3>
-
-                    <div className="text-[11px] text-muted-foreground hidden sm:block">
-                        Line totals and subtotal calculate automatically as you type
-                    </div>
-                </div>
+            <FormSection
+                title={`Purchase Line Items · ${fields.length} ${fields.length === 1 ? "Item" : "Items"}`}
+                description="Line totals and subtotal calculate automatically as you type."
+            >
 
                 {/* Line Items Cards / List */}
                 <div className="space-y-3">
@@ -1254,14 +1161,14 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-start">
                                     {/* Product / Item Name */}
                                     <div className={isGst ? "sm:col-span-2 lg:col-span-4" : "sm:col-span-2 lg:col-span-6"}>
-                                        <label className="text-[11px] font-semibold text-foreground/80 block mb-1">
-                                            Product / Item Name <span className="text-rose-500">*</span>
-                                        </label>
+                                        <FormLabel required>
+                                            Product / Item Name
+                                        </FormLabel>
                                         <Input
                                             {...register(`products.${index}.productName`)}
                                             list={`product-catalog-${index}`}
                                             placeholder="Enter or select product..."
-                                            className={`h-9 text-xs font-medium transition-colors ${itemError?.productName ? "border-rose-500 focus-visible:border-rose-500" : ""}`}
+                                            className={`h-9 text-xs font-medium transition-colors ${itemError?.productName ? "border-destructive focus-visible:border-destructive" : ""}`}
                                         />
                                         <datalist id={`product-catalog-${index}`}>
                                             {productsCatalog.map((p) => (
@@ -1269,35 +1176,35 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                                             ))}
                                         </datalist>
                                         {itemError?.productName && (
-                                            <p className="text-[10px] text-rose-500 font-medium mt-1">
+                                            <FieldError>
                                                 {itemError.productName.message}
-                                            </p>
+                                            </FieldError>
                                         )}
                                     </div>
 
                                     {/* Quantity / Amount */}
                                     <div className={isGst ? "col-span-1 lg:col-span-2" : "col-span-1 lg:col-span-3"}>
-                                        <label className="text-[11px] font-semibold text-foreground/80 block mb-1">
-                                            Qty / Amount <span className="text-rose-500">*</span>
-                                        </label>
+                                        <FormLabel required>
+                                            Qty / Amount
+                                        </FormLabel>
                                         <Input
                                             type="text"
                                             {...register(`products.${index}.amount`, { valueAsNumber: true })}
                                             placeholder="Qty"
-                                            className={`h-9 text-xs font-semibold transition-colors ${itemError?.amount ? "border-rose-500 focus-visible:border-rose-500" : ""}`}
+                                            className={`h-9 text-xs font-semibold transition-colors ${itemError?.amount ? "border-destructive focus-visible:border-destructive" : ""}`}
                                         />
                                         {itemError?.amount && (
-                                            <p className="text-[10px] text-rose-500 font-medium mt-1">
+                                            <FieldError>
                                                 {itemError.amount.message}
-                                            </p>
+                                            </FieldError>
                                         )}
                                     </div>
 
                                     {/* Rate */}
                                     <div className={isGst ? "col-span-1 lg:col-span-2" : "col-span-1 lg:col-span-3"}>
-                                        <label className="text-[11px] font-semibold text-foreground/80 block mb-1">
-                                            Rate (₹) <span className="text-rose-500">*</span>
-                                        </label>
+                                        <FormLabel required>
+                                            Rate (₹)
+                                        </FormLabel>
                                         <div className="relative">
                                             <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
                                                 ₹
@@ -1306,13 +1213,13 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                                                 type="text"
                                                 {...register(`products.${index}.rate`, { valueAsNumber: true })}
                                                 placeholder="0.00"
-                                                className={`h-9 pl-6 text-xs font-semibold transition-colors ${itemError?.rate ? "border-rose-500 focus-visible:border-rose-500" : ""}`}
+                                                className={`h-9 pl-6 text-xs font-semibold transition-colors ${itemError?.rate ? "border-destructive focus-visible:border-destructive" : ""}`}
                                             />
                                         </div>
                                         {itemError?.rate && (
-                                            <p className="text-[10px] text-rose-500 font-medium mt-1">
+                                            <FieldError>
                                                 {itemError.rate.message}
-                                            </p>
+                                            </FieldError>
                                         )}
                                     </div>
 
@@ -1320,26 +1227,26 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                                     {isGst && (
                                         <>
                                             <div className="col-span-1 lg:col-span-2">
-                                                <label className="text-[11px] font-semibold text-foreground/80 block mb-1">
+                                                <FormLabel>
                                                     CGST (%)
-                                                </label>
+                                                </FormLabel>
                                                 <Input
                                                     type="text"
                                                     {...register(`products.${index}.cgst`, { valueAsNumber: true })}
                                                     placeholder="0"
-                                                    className={`h-9 text-xs font-semibold transition-colors ${itemError?.cgst ? "border-rose-500" : ""}`}
+                                                    className={`h-9 text-xs font-semibold transition-colors ${itemError?.cgst ? "border-destructive" : ""}`}
                                                 />
                                             </div>
 
                                             <div className="col-span-1 lg:col-span-2">
-                                                <label className="text-[11px] font-semibold text-foreground/80 block mb-1">
+                                                <FormLabel>
                                                     SGST (%)
-                                                </label>
+                                                </FormLabel>
                                                 <Input
                                                     type="text"
                                                     {...register(`products.${index}.sgst`, { valueAsNumber: true })}
                                                     placeholder="0"
-                                                    className={`h-9 text-xs font-semibold transition-colors ${itemError?.sgst ? "border-rose-500" : ""}`}
+                                                    className={`h-9 text-xs font-semibold transition-colors ${itemError?.sgst ? "border-destructive" : ""}`}
                                                 />
                                             </div>
                                         </>
@@ -1371,23 +1278,17 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                         <span>Add Product</span>
                     </Button>
                 </div>
-            </div>
+            </FormSection>
 
-            {/* SECTION 3: PAYMENT, SETTLEMENT & SUMMARY */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
-                {/* Left Column: Payment & Terms */}
-                <div className="p-3.5 sm:p-5 rounded-2xl border border-border/80 bg-card space-y-4">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                        <HiOutlineCreditCard className="size-4 text-primary" />
-                        <span>3. Payment & Settlement Terms</span>
-                    </h3>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <FormSection title="Payment & Settlement Terms">
 
                     <div className="space-y-4">
                         {/* Discount */}
                         <div>
-                            <label className="text-xs font-bold text-foreground block mb-1.5">
+                            <FormLabel>
                                 Discount on Bill (₹)
-                            </label>
+                            </FormLabel>
                             <Input
                                 type="text"
                                 {...register("discount", { valueAsNumber: true })}
@@ -1395,17 +1296,17 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                                 className="h-9 text-xs font-semibold"
                             />
                             {errors.discount && (
-                                <p className="text-[11px] text-rose-500 font-medium mt-1">
+                                <FieldError>
                                     {errors.discount.message}
-                                </p>
+                                </FieldError>
                             )}
                         </div>
 
                         {/* Paid Status Toggle */}
                         <div className="p-3 sm:p-3.5 rounded-xl border border-border/80 bg-muted/30 space-y-3">
-                            <label className="text-xs font-bold text-foreground block">
+                            <FormLabel>
                                 Payment Settlement Status
-                            </label>
+                            </FormLabel>
                             <div className="grid grid-cols-2 gap-2">
                                 <button
                                     type="button"
@@ -1438,9 +1339,9 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                         {/* Transaction Mode (When Paid) */}
                         {watchedIsPaid && (
                             <div>
-                                <label className="text-xs font-bold text-foreground block mb-1.5">
-                                    Transaction Mode <span className="text-rose-500">*</span>
-                                </label>
+                                <FormLabel required>
+                                    Transaction Mode
+                                </FormLabel>
                                 <Controller
                                     control={control}
                                     name="transactionMode"
@@ -1463,18 +1364,18 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                                     )}
                                 />
                                 {errors.transactionMode && (
-                                    <p className="text-[11px] text-rose-500 font-medium mt-1">
+                                    <FieldError>
                                         {errors.transactionMode.message}
-                                    </p>
+                                    </FieldError>
                                 )}
                             </div>
                         )}
 
                         {/* Remark */}
                         <div>
-                            <label className="text-xs font-bold text-foreground block mb-1.5">
+                            <FormLabel>
                                 Remark / Notes (Optional)
-                            </label>
+                            </FormLabel>
                             <Input
                                 {...register("remark")}
                                 placeholder="e.g. Delivery batch #, payment note, invoice reference..."
@@ -1483,15 +1384,10 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                             />
                         </div>
                     </div>
-                </div>
+                </FormSection>
 
-                {/* Right Column: Bill Total & Real-Time Settlement Simulation */}
-                <div className="p-3.5 sm:p-5 rounded-2xl border border-border/80 bg-card space-y-4 flex flex-col justify-between">
+                <FormSection title="Bill Summary & Financial Deltas">
                     <div className="space-y-3">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                            <HiOutlineDocumentText className="size-4 text-primary" />
-                            <span>Bill Summary & Financial Deltas</span>
-                        </h3>
 
                         {/* Cost Breakdown */}
                         <div className="space-y-2 p-3 sm:p-3.5 bg-muted/30 rounded-xl border border-border/60 text-xs">
@@ -1568,35 +1464,27 @@ const AddBillForm = ({ onCancel, onSuccess }) => {
                         )}
                     </div>
 
-                    {/* Bottom Action Buttons */}
-                    <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={handleReset}
-                            disabled={isSubmitting}
-                            className="h-9 px-4 text-xs font-semibold cursor-pointer w-full sm:w-auto justify-center"
-                        >
-                            Reset
-                        </Button>
-
-                        <Button
-                            type="submit"
-                            disabled={isSubmitting}
-                            className="h-9 px-4 gap-1.5 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
-                        >
-                            {isSubmitting ? (
-                                <div className="flex items-center gap-2">
-                                    <CgSpinner className="size-4 animate-spin" />
-                                    <span>Saving Bill...</span>
-                                </div>
-                            ) : (
-                                <span>{isEditMode ? "Update Purchase Bill" : "Confirm & Save Purchase Bill"}</span>
-                            )}
-                        </Button>
-                    </div>
-                </div>
+                </FormSection>
             </div>
+
+            <FormActions className="rounded-xl border border-border bg-card px-5 py-3.5 shadow-2xs sm:px-6">
+                <Button type="button" variant="outline" onClick={handleReset} disabled={isSubmitting} className="cursor-pointer px-4">
+                    Reset
+                </Button>
+                <Button type="submit" disabled={isSubmitting} className="cursor-pointer px-4">
+                    {isSubmitting ? (
+                        <>
+                            <CgSpinner className="size-4 animate-spin" />
+                            <span>Saving Bill...</span>
+                        </>
+                    ) : (
+                        <>
+                            <HiOutlineCheck className="size-4" />
+                            <span>{isEditMode ? "Update Purchase Bill" : "Confirm & Save Purchase Bill"}</span>
+                        </>
+                    )}
+                </Button>
+            </FormActions>
         </form>
     );
 };
@@ -1626,12 +1514,6 @@ export const Purchase = ({ defaultTab = "bills" }) => {
         }
     }, [location.pathname, defaultTab, setEditingPurchase]);
 
-    // Handle Add New
-    const handleAddNew = useCallback(() => {
-        setEditingPurchase(null);
-        setActiveTab("form");
-        navigate("/purchases/add-bill");
-    }, [setEditingPurchase, navigate]);
 
     // Handle Edit from AgGrid
     const handleEditFromGrid = useCallback((bill) => {
@@ -1648,68 +1530,33 @@ export const Purchase = ({ defaultTab = "bills" }) => {
     }, [setEditingPurchase, navigate]);
 
     return (
-        <div className="w-full space-y-4">
-            {/* Header & Tabs */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                    <h1 className="text-lg sm:text-xl font-bold text-foreground">
-                        Purchase Bills & Procurement
-                    </h1>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                        Manage supplier invoices, purchase orders, GST tax line items, and accounts payable.
-                    </p>
-                </div>
-
-                {/* Tabs Toggle */}
-                <div className="flex items-center bg-muted/60 p-1 rounded-xl border border-border/60 w-full sm:w-auto">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            if (isEditMode) setEditingPurchase(null);
-                            setActiveTab("bills");
-                            navigate("/purchases/bills");
-                        }}
-                        className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer select-none ${activeTab === "bills"
-                            ? "bg-background text-foreground shadow-2xs border border-border/80"
-                            : "text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        <HiOutlineReceiptPercent className="size-4 text-primary" />
-                        <span>Bills Directory</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => {
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Purchase Bills & Procurement"
+                description="Manage supplier invoices, purchase orders, GST tax line items, and accounts payable."
+                tabs={
+                    <PageTabs
+                        value={activeTab}
+                        onChange={(tab) => {
+                            // Opening the form tab directly always starts a fresh bill
+                            if (tab === "form" && activeTab === "form") return;
                             setEditingPurchase(null);
-                            setActiveTab("form");
-                            navigate("/purchases/add-bill");
+                            setActiveTab(tab);
+                            navigate(tab === "form" ? "/purchases/add-bill" : "/purchases/bills");
                         }}
-                        className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer select-none ${activeTab === "form"
-                            ? "bg-background text-foreground shadow-2xs border border-border/80"
-                            : "text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        {isEditMode ? (
-                            <>
-                                <HiOutlinePencilSquare className="size-4 text-amber-500" />
-                                <span>Edit Bill</span>
-                                <span className="size-2 rounded-full bg-amber-500 animate-pulse" />
-                            </>
-                        ) : (
-                            <>
-                                <HiOutlinePlus className="size-4 text-primary" />
-                                <span>Add Bill</span>
-                            </>
-                        )}
-                    </button>
-                </div>
-            </div>
+                        items={[
+                            { value: "bills", label: "Bills Directory" },
+                            isEditMode
+                                ? { value: "form", label: "Edit Bill", status: "Editing" }
+                                : { value: "form", label: "Add Bill" },
+                        ]}
+                    />
+                }
+            />
 
             {/* Main Content */}
             {activeTab === "bills" ? (
                 <BillsList
-                    onAddNew={handleAddNew}
                     onEditBill={handleEditFromGrid}
                     onViewBill={(bill) => setViewingBill(bill)}
                 />

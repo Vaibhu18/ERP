@@ -3,28 +3,35 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
     HiOutlineArrowsRightLeft,
-    HiOutlinePlus,
     HiOutlineArrowPath,
     HiOutlineDocumentArrowDown,
     HiOutlinePencilSquare,
     HiOutlineTrash,
     HiOutlineCheck,
     HiOutlineXMark,
-    HiOutlineCalendar,
     HiOutlineArrowDownCircle,
     HiOutlineArrowUpCircle,
     HiOutlineCurrencyRupee,
     HiOutlineUser,
     HiOutlineBuildingOffice2,
-    HiOutlineCreditCard,
     HiOutlineInformationCircle,
     HiOutlineShieldExclamation,
+    HiOutlineDocumentText,
+    HiOutlineScale,
 } from "react-icons/hi2";
 import { CgSpinner } from "react-icons/cg";
 
 import AgGridTable from "@/components/reusables/AgGridTable";
 import DateFilter from "@/components/reusables/DateFilter";
+import FilterBar, { FilterSelect } from "@/components/page/FilterBar";
+import { TRANSACTION_TYPE_OPTIONS, PAYMENT_MODE_OPTIONS, optionLabel } from "@/config/filters";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
+import { formatINR } from "@/utils/format";
+import PageHeader from "@/components/page/PageHeader";
+import PageTabs from "@/components/page/PageTabs";
+import { FormCard } from "@/components/form/FormLayout";
+import { FormLabel, FieldError } from "@/components/form/Field";
 import { Input } from "@/components/ui/input";
 import {
     Select,
@@ -48,7 +55,7 @@ import {
 import { useAccount } from "../accountContext";
 import { useCustomer } from "@/features/customer/customerContext";
 import { useAuth } from "@/features/auth/authContext";
-import { exportToExcel } from "@/utils/excelExport";
+import { exportToExcel, describeDateRange } from "@/utils/excelExport";
 import { errorFormatter } from "@/utils/errorFormatter";
 import { getLast30DaysRange, formatDateToISO } from "@/utils/dateUtils";
 import { PAYMENT_MODES, TRANSACTION_TYPES } from "@/validations/constants";
@@ -86,6 +93,7 @@ export const Transaction = ({ defaultTab = "details" }) => {
     // Table Filter states
     const [typeFilter, setTypeFilter] = useState("ALL"); // "ALL" | "Credit" | "Debit"
     const [modeFilter, setModeFilter] = useState("ALL"); // "ALL" | "Cash" | "Online" | "Cheque"
+    const gridRef = useRef(null);
 
     const [isExporting, setIsExporting] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -417,46 +425,71 @@ export const Transaction = ({ defaultTab = "details" }) => {
 
     // Export Transactions to Excel
     const handleExportExcel = useCallback(async () => {
-        if (!filteredTransactions || filteredTransactions.length === 0) {
+        // Exactly what the table shows: type/mode filters + table search, column filters and sort
+        const visibleTransactions = gridRef.current?.getVisibleRows?.() ?? filteredTransactions;
+        if (!visibleTransactions || visibleTransactions.length === 0) {
             toast.error("No transactions to export");
             return;
         }
 
         setIsExporting(true);
         try {
-            const exportData = filteredTransactions.map((tx, idx) => {
+            const exportData = visibleTransactions.map((tx, idx) => {
                 const cust = tx.custId;
                 const custName = cust
                     ? cust.customerType === "Farmer"
                         ? cust.farmerName
                         : `${cust.companyName || ""}${cust.ownerName ? ` (${cust.ownerName})` : ""}`
                     : "Unknown";
+                const amount = Number(tx.totalAmount || 0);
 
                 return {
-                    "Sr. No": idx + 1,
-                    Date: tx.date ? new Date(tx.date).toLocaleDateString("en-IN") : "-",
-                    Type: tx.transactionType,
-                    Customer: custName,
-                    "Customer Type": cust?.customerType || "-",
-                    Contact: cust?.contact || "-",
-                    Mode: tx.transactionMode || tx.paymentMode || "-",
-                    "Amount (INR)": Number(tx.totalAmount || 0).toFixed(2),
-                    Remark: tx.remark || "-",
-                    "Created By": tx.createdBy?.name || "-",
+                    sr: idx + 1,
+                    date: tx.date,
+                    type: tx.transactionType,
+                    customer: custName,
+                    customerType: cust?.customerType || "",
+                    contact: cust?.contact || "",
+                    mode: tx.transactionMode || tx.paymentMode || "",
+                    credit: tx.transactionType === "Credit" ? amount : null,
+                    debit: tx.transactionType === "Debit" ? amount : null,
+                    remark: tx.remark || "",
+                    createdBy: tx.createdBy?.name || "",
                 };
             });
 
-            await exportToExcel(
-                exportData,
-                `Transactions_${dateRange.startDate}_to_${dateRange.endDate}`
-            );
+            await exportToExcel({
+                data: exportData,
+                columns: [
+                    { header: "#", key: "sr", type: "index" },
+                    { header: "Date", key: "date", type: "date" },
+                    { header: "Type", key: "type", tone: (value) => (value === "Credit" ? "success" : "danger") },
+                    { header: "Customer / Party", key: "customer" },
+                    { header: "Customer Type", key: "customerType" },
+                    { header: "Contact", key: "contact" },
+                    { header: "Mode", key: "mode" },
+                    { header: "Credit In (₹)", key: "credit", type: "currency", total: true },
+                    { header: "Debit Out (₹)", key: "debit", type: "currency", total: true },
+                    { header: "Remark", key: "remark", width: 36 },
+                    { header: "Recorded By", key: "createdBy" },
+                ],
+                fileName: `Transactions_${dateRange.startDate}_to_${dateRange.endDate}`,
+                sheetName: "Transactions",
+                title: "Transaction Ledger",
+                filters: [
+                    { label: "Period", value: describeDateRange(dateRange.startDate, dateRange.endDate) },
+                    { label: "Type", value: optionLabel(TRANSACTION_TYPE_OPTIONS, typeFilter) },
+                    { label: "Mode", value: optionLabel(PAYMENT_MODE_OPTIONS, modeFilter) },
+                    { label: "Search", value: gridRef.current?.getSearchText?.() },
+                ],
+            });
             toast.success("Transactions exported successfully");
         } catch (err) {
             toast.error("Export failed", { description: err.message });
         } finally {
             setIsExporting(false);
         }
-    }, [filteredTransactions, dateRange]);
+    }, [filteredTransactions, dateRange, typeFilter, modeFilter]);
 
     // AG Grid Column Definitions
     const columnDefs = useMemo(() => {
@@ -660,195 +693,79 @@ export const Transaction = ({ defaultTab = "details" }) => {
     const isLoading = isTransactionsLoading || isCustomersLoading;
 
     return (
-        <div className="w-full space-y-4">
-            {/* Page Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border/80 rounded-2xl p-4 sm:p-5 shadow-xs">
-                <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                        <div className="size-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                            <HiOutlineCreditCard className="size-5" />
-                        </div>
-                        <div>
-                            <h1 className="text-xl font-bold text-foreground tracking-tight">Transactions</h1>
-                            <p className="text-xs text-muted-foreground">
-                                Record credit & debit entries, track banking and cash movements, and manage ledger settlements.
-                            </p>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleRefresh}
-                        disabled={isLoading}
-                        className="h-9 px-3 gap-1.5 text-xs font-semibold cursor-pointer rounded-lg border-border/80 shadow-xs"
-                    >
-                        <HiOutlineArrowPath className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Transactions"
+                description="Record credit & debit entries, track banking and cash movements, and manage ledger settlements."
+                actions={
+                    <Button type="button" variant="outline" onClick={handleRefresh} disabled={isLoading} className="cursor-pointer">
+                        <HiOutlineArrowPath className={isLoading ? "animate-spin" : ""} />
                         <span>Refresh</span>
                     </Button>
-                </div>
-            </div>
-
-            {/* KPI METRIC CARDS */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 lg:gap-4">
-                {/* Total Count */}
-                <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-xs">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Total Entries
-                    </p>
-                    <p className="text-xl sm:text-2xl font-bold text-foreground mt-1">
-                        {periodStats.count}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">In active range</p>
-                </div>
-
-                {/* Total Credits (IN) */}
-                <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-xs">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                        Total Credits (IN)
-                    </p>
-                    <p className="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 truncate">
-                        +₹{periodStats.totalCredit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">Money received</p>
-                </div>
-
-                {/* Total Debits (OUT) */}
-                <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-xs">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
-                        Total Debits (OUT)
-                    </p>
-                    <p className="text-xl sm:text-2xl font-bold text-rose-600 dark:text-rose-400 mt-1 truncate">
-                        -₹{periodStats.totalDebit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">Money disbursed</p>
-                </div>
-
-                {/* Net Flow */}
-                <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-xs">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                        Net Cash Movement
-                    </p>
-                    <p
-                        className={`text-xl sm:text-2xl font-bold mt-1 truncate ${periodStats.netFlow >= 0
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-rose-600 dark:text-rose-400"
-                            }`}
-                    >
-                        {periodStats.netFlow >= 0 ? "+" : "-"}₹{Math.abs(periodStats.netFlow).toLocaleString("en-IN", {
-                            minimumFractionDigits: 2,
-                        })}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">Inflow minus Outflow</p>
-                </div>
-            </div>
-
-            {/* TAB NAVIGATION: Logs vs Add/Edit Form */}
-            <div className="border-b border-border">
-                <div className="flex items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            if (editingTransaction) handleCancelEdit();
-                            setActiveTab("details");
+                }
+                tabs={
+                    <PageTabs
+                        value={activeTab}
+                        onChange={(tab) => {
+                            if (tab === "details" && editingTransaction) handleCancelEdit();
+                            setActiveTab(tab);
                         }}
-                        className={`flex items-center gap-2 px-3 pb-3 pt-1 text-sm font-semibold border-b-2 transition-all cursor-pointer ${activeTab === "details"
-                            ? "border-primary text-primary"
-                            : "border-transparent text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        <HiOutlineCalendar className="size-4" />
-                        <span>Transaction Logs</span>
-                        <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-bold ${activeTab === "details"
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-muted text-muted-foreground"
-                                }`}
-                        >
-                            {transactions.length}
-                        </span>
-                    </button>
+                        items={[
+                            { value: "details", label: "Transaction Logs", count: transactions.length },
+                            editingTransaction
+                                ? { value: "add", label: "Edit Transaction", status: "Editing" }
+                                : { value: "add", label: "Add Transaction Entry" },
+                        ]}
+                    />
+                }
+            />
 
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab("add")}
-                        className={`flex items-center gap-2 px-3 pb-3 pt-1 text-sm font-semibold border-b-2 transition-all cursor-pointer ${activeTab === "add"
-                            ? "border-primary text-primary"
-                            : "border-transparent text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        {editingTransaction ? (
-                            <>
-                                <HiOutlinePencilSquare className="size-4 text-amber-500" />
-                                <span>Edit Transaction</span>
-                                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                                    Editing
-                                </span>
-                            </>
-                        ) : (
-                            <>
-                                <HiOutlinePlus className="size-4" />
-                                <span>Add Transaction Entry</span>
-                            </>
-                        )}
-                    </button>
-                </div>
-            </div>
+            <StatGrid>
+                <StatCard
+                    label="Total Entries"
+                    value={periodStats.count}
+                    caption="In the selected period"
+                    icon={HiOutlineDocumentText}
+                    tone="neutral"
+                />
+                <StatCard
+                    label="Total Credits (In)"
+                    value={`+${formatINR(periodStats.totalCredit)}`}
+                    caption="Money received"
+                    icon={HiOutlineArrowDownCircle}
+                    tone="success"
+                    highlight
+                />
+                <StatCard
+                    label="Total Debits (Out)"
+                    value={`-${formatINR(periodStats.totalDebit)}`}
+                    caption="Money paid out"
+                    icon={HiOutlineArrowUpCircle}
+                    tone="danger"
+                    highlight
+                />
+                <StatCard
+                    label="Net Cash Movement"
+                    value={`${periodStats.netFlow >= 0 ? "+" : "-"}${formatINR(Math.abs(periodStats.netFlow))}`}
+                    caption="Inflow minus outflow"
+                    icon={HiOutlineScale}
+                    tone={periodStats.netFlow >= 0 ? "success" : "danger"}
+                    highlight
+                />
+            </StatGrid>
 
             {/* TAB 1: TRANSACTION DETAILS & TABLE */}
             {activeTab === "details" && (
                 <div className="space-y-3">
-                    {/* Filters Bar: Date Range + Type Filter + Mode Filter */}
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-                        <DateFilter
-                            value={dateRange}
-                            onChange={handleDateRangeChange}
-                            className="w-full lg:w-auto"
-                        />
-
-                        <div className="flex flex-wrap items-center gap-2">
-                            {/* Type filter */}
-                            <Select value={typeFilter} onValueChange={(val) => setTypeFilter(val)}>
-                                <SelectTrigger className="h-8 text-xs font-semibold bg-card border-border/80 rounded-lg min-w-[120px]">
-                                    <SelectValue placeholder="All Types" />
-                                </SelectTrigger>
-                                <SelectContent className="rounded-xl border-border/80">
-                                    <SelectItem value="ALL" className="text-xs py-1.5 cursor-pointer">
-                                        All Types
-                                    </SelectItem>
-                                    <SelectItem value="Credit" className="text-xs py-1.5 cursor-pointer text-emerald-600">
-                                        Credit (IN)
-                                    </SelectItem>
-                                    <SelectItem value="Debit" className="text-xs py-1.5 cursor-pointer text-rose-600">
-                                        Debit (OUT)
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-
-                            {/* Mode filter */}
-                            <Select value={modeFilter} onValueChange={(val) => setModeFilter(val)}>
-                                <SelectTrigger className="h-8 text-xs font-semibold bg-card border-border/80 rounded-lg min-w-[120px]">
-                                    <SelectValue placeholder="All Modes" />
-                                </SelectTrigger>
-                                <SelectContent className="rounded-xl border-border/80">
-                                    <SelectItem value="ALL" className="text-xs py-1.5 cursor-pointer">
-                                        All Modes
-                                    </SelectItem>
-                                    {PAYMENT_MODES.map((mode) => (
-                                        <SelectItem key={mode} value={mode} className="text-xs py-1.5 cursor-pointer">
-                                            {mode}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    </div>
+                    <FilterBar>
+                        <DateFilter className="contents" value={dateRange} onChange={handleDateRangeChange} />
+                        <FilterSelect label="Transaction type" value={typeFilter} onChange={setTypeFilter} options={TRANSACTION_TYPE_OPTIONS} />
+                        <FilterSelect label="Payment mode" value={modeFilter} onChange={setModeFilter} options={PAYMENT_MODE_OPTIONS} />
+                    </FilterBar>
 
                     {/* AG Grid Table */}
                     <AgGridTable
+                        ref={gridRef}
                         rowData={filteredTransactions}
                         columnDefs={columnDefs}
                         isLoading={isLoading}
@@ -886,63 +803,65 @@ export const Transaction = ({ defaultTab = "details" }) => {
 
             {/* TAB 2: ADD / EDIT TRANSACTION ENTRY FORM */}
             {activeTab === "add" && (
-                <div className="max-w-4xl mx-auto space-y-4">
-                    <form onSubmit={handleSubmit} className="bg-card border border-border/80 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
-                        <div className="flex items-center justify-between border-b border-border/80 pb-3">
-                            <div className="flex items-center gap-2">
-                                <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                                    {editingTransaction ? <HiOutlinePencilSquare className="size-4" /> : <HiOutlinePlus className="size-4" />}
-                                </div>
-                                <div>
-                                    <h2 className="text-base font-bold text-foreground">
-                                        {editingTransaction ? "Edit Transaction Entry" : "Record New Transaction"}
-                                    </h2>
-                                    <p className="text-xs text-muted-foreground">
-                                        {editingTransaction
-                                            ? "Modify entry details within the 48-hour adjustment window."
-                                            : "Add credit or debit entry with automatic double-entry ledger settlement."}
-                                    </p>
-                                </div>
-                            </div>
-
-                            {editingTransaction && (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={handleCancelEdit}
-                                    className="h-8 text-xs cursor-pointer gap-1 text-muted-foreground hover:text-foreground"
-                                >
-                                    <HiOutlineXMark className="size-4" />
-                                    <span>Cancel Edit</span>
-                                </Button>
-                            )}
-                        </div>
-
+                <FormCard
+                    as="form"
+                    onSubmit={handleSubmit}
+                    className="mx-auto max-w-4xl"
+                    bodyClassName="space-y-5"
+                    title={editingTransaction ? "Edit Transaction Entry" : "Record New Transaction"}
+                    description={
+                        editingTransaction
+                            ? "Modify entry details within the 48-hour adjustment window."
+                            : "Add credit or debit entry with automatic double-entry ledger settlement."
+                    }
+                    actions={
+                        editingTransaction && (
+                            <Button type="button" variant="outline" size="sm" onClick={handleCancelEdit} className="cursor-pointer">
+                                <HiOutlineXMark className="size-3.5" />
+                                <span>Cancel Edit</span>
+                            </Button>
+                        )
+                    }
+                    footer={
+                        <>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={handleCancelEdit}
+                                disabled={isSubmitting}
+                                className="cursor-pointer px-4"
+                            >
+                                Cancel
+                            </Button>
+                            <Button type="submit" disabled={isSubmitting} className="cursor-pointer px-4">
+                                {isSubmitting ? <CgSpinner className="size-4 animate-spin" /> : <HiOutlineCheck className="size-4" />}
+                                <span>{editingTransaction ? "Save Changes" : "Record Transaction"}</span>
+                            </Button>
+                        </>
+                    }
+                >
                         {/* Form Fields Grid */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                             {/* 1. Transaction Date */}
                             <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-foreground flex items-center gap-1">
+                                <FormLabel required>
                                     <span>Transaction Date</span>
-                                    <span className="text-rose-500">*</span>
-                                </label>
+                                </FormLabel>
                                 <Input
                                     type="date"
                                     value={formData.date}
                                     max={todayStr}
                                     onChange={(e) => setFormData((prev) => ({ ...prev, date: e.target.value }))}
-                                    className={`h-10 text-xs ${formErrors.date ? "border-rose-500" : ""}`}
+                                    className={`${formErrors.date ? "border-destructive" : ""}`}
                                 />
-                                {formErrors.date && <p className="text-[11px] text-rose-500">{formErrors.date}</p>}
+                                {formErrors.date && <FieldError>{formErrors.date}</FieldError>}
                             </div>
 
                             {/* 2. Customer / Party Searchable Select */}
                             <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-foreground flex items-center gap-1">
+                                <FormLabel required>
                                     <span>Customer / Party / Farmer</span>
-                                    <span className="text-rose-500">*</span>
-                                </label>
+                                </FormLabel>
                                 <SearchableSelect
                                     options={customerOptions}
                                     value={formData.custId}
@@ -950,17 +869,16 @@ export const Transaction = ({ defaultTab = "details" }) => {
                                     placeholder="Search and select customer or party..."
                                     searchPlaceholder="Type farmer or party name, phone..."
                                     emptyText="No customer matching search."
-                                    className={formErrors.custId ? "border-rose-500 rounded-lg" : ""}
+                                    className={formErrors.custId ? "border-destructive rounded-lg" : ""}
                                 />
-                                {formErrors.custId && <p className="text-[11px] text-rose-500">{formErrors.custId}</p>}
+                                {formErrors.custId && <FieldError>{formErrors.custId}</FieldError>}
                             </div>
 
                             {/* 3. Transaction Type (Credit vs Debit) */}
                             <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-foreground flex items-center gap-1">
+                                <FormLabel required>
                                     <span>Transaction Type</span>
-                                    <span className="text-rose-500">*</span>
-                                </label>
+                                </FormLabel>
                                 <div className="grid grid-cols-2 gap-2">
                                     <button
                                         type="button"
@@ -995,15 +913,14 @@ export const Transaction = ({ defaultTab = "details" }) => {
 
                             {/* 4. Payment Mode */}
                             <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-foreground flex items-center gap-1">
+                                <FormLabel required>
                                     <span>Payment Mode</span>
-                                    <span className="text-rose-500">*</span>
-                                </label>
+                                </FormLabel>
                                 <Select
                                     value={formData.transactionMode}
                                     onValueChange={(val) => setFormData((prev) => ({ ...prev, transactionMode: val }))}
                                 >
-                                    <SelectTrigger className="h-10 text-xs bg-background border-input rounded-lg">
+                                    <SelectTrigger className="bg-background border-input rounded-lg">
                                         <SelectValue placeholder="Select payment mode" />
                                     </SelectTrigger>
                                     <SelectContent className="rounded-xl border-border/80">
@@ -1018,10 +935,9 @@ export const Transaction = ({ defaultTab = "details" }) => {
 
                             {/* 5. Total Amount (INR) */}
                             <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-foreground flex items-center gap-1">
+                                <FormLabel required>
                                     <span>Total Amount (₹)</span>
-                                    <span className="text-rose-500">*</span>
-                                </label>
+                                </FormLabel>
                                 <div className="relative flex items-center">
                                     <span className="absolute left-3 text-xs font-bold text-muted-foreground">₹</span>
                                     <Input
@@ -1029,25 +945,25 @@ export const Transaction = ({ defaultTab = "details" }) => {
                                         value={formData.totalAmount}
                                         placeholder="0.00"
                                         onChange={(e) => setFormData((prev) => ({ ...prev, totalAmount: e.target.value }))}
-                                        className={`h-10 pl-7 text-xs font-bold ${formErrors.totalAmount ? "border-rose-500" : ""}`}
+                                        className={`h-10 pl-7 text-xs font-bold ${formErrors.totalAmount ? "border-destructive" : ""}`}
                                     />
                                 </div>
-                                {formErrors.totalAmount && <p className="text-[11px] text-rose-500">{formErrors.totalAmount}</p>}
+                                {formErrors.totalAmount && <FieldError>{formErrors.totalAmount}</FieldError>}
                             </div>
 
                             {/* 6. Remark */}
                             <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                                <FormLabel className="justify-between">
                                     <span>Remark / Notes</span>
                                     <span className="text-[10px] text-muted-foreground font-normal">Optional</span>
-                                </label>
+                                </FormLabel>
                                 <Input
                                     type="text"
                                     maxLength={250}
                                     value={formData.remark}
                                     placeholder="e.g. Bill clearance, advance payment, cheque #4021..."
                                     onChange={(e) => setFormData((prev) => ({ ...prev, remark: e.target.value }))}
-                                    className="h-10 text-xs"
+                                    className=""
                                 />
                             </div>
                         </div>
@@ -1098,33 +1014,7 @@ export const Transaction = ({ defaultTab = "details" }) => {
                             </div>
                         )}
 
-                        {/* Actions */}
-                        <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-border/80">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={handleCancelEdit}
-                                disabled={isSubmitting}
-                                className="h-9 px-4 text-xs font-semibold cursor-pointer rounded-lg border-border/80"
-                            >
-                                Cancel
-                            </Button>
-
-                            <Button
-                                type="submit"
-                                disabled={isSubmitting}
-                                className="h-9 px-5 gap-1.5 text-xs font-semibold cursor-pointer rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs"
-                            >
-                                {isSubmitting ? (
-                                    <CgSpinner className="w-4 h-4 animate-spin text-white" />
-                                ) : (
-                                    <HiOutlineCheck className="w-4 h-4" />
-                                )}
-                                <span>{editingTransaction ? "Save Changes" : "Record Transaction"}</span>
-                            </Button>
-                        </div>
-                    </form>
-                </div>
+                </FormCard>
             )}
 
             {/* ALERT DIALOG: DELETE TRANSACTION CONFIRMATION */}

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import { toast } from "sonner";
 import {
-    HiOutlineArchiveBox,
     HiOutlineArrowPath,
     HiOutlineDocumentArrowDown,
     HiOutlineCube,
@@ -15,9 +14,12 @@ import { CgSpinner } from "react-icons/cg";
 
 import AgGridTable from "@/components/reusables/AgGridTable";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
+import PageHeader from "@/components/page/PageHeader";
 
 import { useProduction } from "../productionContext";
 import { exportToExcel } from "@/utils/excelExport";
+import { formatDateToISO } from "@/utils/dateUtils";
 
 export const StockPage = () => {
     const { stocks, isStocksLoading, getStockList } = useProduction();
@@ -69,61 +71,55 @@ export const StockPage = () => {
 
     // Export Stock Ledger to Excel
     const handleExportExcel = async () => {
-        if (stocks.length === 0) {
+        // Exactly what the table shows: search, column filters and sort
+        const visibleStocks = gridRef.current?.getVisibleRows?.() ?? stocks;
+        if (visibleStocks.length === 0) {
             toast.error("No stock records to export");
             return;
         }
 
         setIsExporting(true);
         try {
-            const columns = [
-                { header: "#", key: "srNo", width: 6 },
-                { header: "Product Name", key: "productName", width: 28 },
-                { header: "Measurement Unit", key: "unit", width: 16 },
-                { header: "Available Stock", key: "availableStock", width: 18 },
-                { header: "Inventory Status", key: "status", width: 16 },
-                { header: "Last Updated", key: "updatedAt", width: 20 },
-                { header: "Updated By", key: "updatedBy", width: 18 },
-            ];
-
-            const rows = stocks.map((item, index) => {
+            const rows = visibleStocks.map((item, index) => {
                 const prod = item.productId || {};
                 const stockVal = Number(item.availableStock || 0);
-                const status =
-                    stockVal <= 0
-                        ? "Out of Stock"
-                        : stockVal <= 10
-                            ? "Low Stock"
-                            : "In Stock";
-
+                const status = stockVal <= 0 ? "Out of Stock" : stockVal <= 10 ? "Low Stock" : "In Stock";
                 return {
                     srNo: index + 1,
                     productName: prod.name || "Unknown Product",
-                    unit: item.unit || "QTY",
-                    availableStock:
-                        item.unit === "QTY"
-                            ? `${stockVal.toLocaleString("en-IN")} Pcs`
-                            : `${stockVal.toLocaleString("en-IN", { minimumFractionDigits: 2 })} Kg`,
+                    pieces: item.unit === "QTY" ? stockVal : null,
+                    kilograms: item.unit === "QTY" ? null : stockVal,
                     status,
-                    updatedAt: item.updatedAt
-                        ? new Date(item.updatedAt).toLocaleString("en-IN")
-                        : "-",
+                    updatedAt: item.updatedAt,
                     updatedBy: item.updatedBy?.name || "Admin",
                 };
             });
 
             await exportToExcel({
-                columns,
+                columns: [
+                    { header: "#", key: "srNo", type: "index" },
+                    { header: "Product Name", key: "productName" },
+                    { header: "In Stock (Pcs)", key: "pieces", type: "integer", total: true },
+                    { header: "In Stock (Kg)", key: "kilograms", type: "number", total: true },
+                    {
+                        header: "Stock Status",
+                        key: "status",
+                        tone: (value) => (value === "Out of Stock" ? "danger" : value === "Low Stock" ? "warning" : "success"),
+                    },
+                    { header: "Last Updated", key: "updatedAt", type: "datetime" },
+                    { header: "Updated By", key: "updatedBy" },
+                ],
                 data: rows,
                 sheetName: "Stock Ledger",
-                fileName: "Swara_Stock_Ledger",
-                title: "SWARA ENTERPRISES - REAL-TIME STOCK LEDGER",
+                fileName: `Stock_Ledger_${formatDateToISO(new Date())}`,
+                title: "Stock Ledger",
+                filters: [
+                    { label: "As of", value: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) },
+                    { label: "Search", value: gridRef.current?.getSearchText?.() },
+                ],
             });
 
-            toast.success("Excel Export Ready", {
-                description: "Downloaded Swara_Stock_Ledger.xlsx",
-                style: { color: "#16a34a" },
-            });
+            toast.success("Excel Export Ready", { description: `${rows.length} stock records exported.` });
         } catch (err) {
             console.error("Stock export error:", err);
             toast.error("Export Failed", { description: "Unable to generate Excel file." });
@@ -277,79 +273,44 @@ export const StockPage = () => {
     );
 
     return (
-        <div className="w-full space-y-4 p-1 pb-10">
-            {/* Page Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-3">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-500 flex items-center justify-center shrink-0 shadow-2xs">
-                        <HiOutlineArchiveBox className="w-5 h-5" />
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold text-foreground tracking-tight flex items-center gap-2 flex-wrap">
-                            <span>Stock Ledger & Store Inventory</span>
-                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-muted text-muted-foreground border border-border/60">
-                                {stocks.length} SKUs in Store
-                            </span>
-                        </h1>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Real-time warehouse inventory ledger, product-wise balance levels, stock indicators, and movement audit.
-                        </p>
-                    </div>
-                </div>
-            </div>
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Stock Ledger & Store Inventory"
+                badge={`${stocks.length} SKUs in Store`}
+                description="Real-time warehouse inventory ledger, product-wise balance levels, stock indicators, and movement audit."
+            />
 
-            {/* Top KPI Cards (Matching Payroll & Attendance style) */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-border transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Store SKUs</span>
-                        <div className="w-7 h-7 rounded-lg bg-slate-500/10 flex items-center justify-center">
-                            <HiOutlineCube className="w-4 h-4 text-slate-500" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-foreground">{stats.totalItems}</div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Tracked products in warehouse</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-blue-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Total Stock (QTY)</span>
-                        <div className="w-7 h-7 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                            <HiOutlineTag className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-blue-600 dark:text-blue-400">
-                        {stats.totalQty.toLocaleString("en-IN")}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Total Pieces available</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-purple-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Total Stock (Weight)</span>
-                        <div className="w-7 h-7 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                            <HiOutlineScale className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-purple-600 dark:text-purple-400">
-                        {stats.totalWeight.toLocaleString("en-IN", { maximumFractionDigits: 2 })} Kg
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Kilograms in inventory</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-amber-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Stock Alerts</span>
-                        <div className="w-7 h-7 rounded-lg bg-amber-500/10 flex items-center justify-center">
-                            <HiOutlineExclamationTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-amber-600 dark:text-amber-400">
-                        {stats.lowOrOutStockCount}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Low or Out of Stock SKUs</div>
-                </div>
-            </div>
+            <StatGrid>
+                <StatCard
+                    label="Store SKUs"
+                    value={stats.totalItems}
+                    caption="Tracked products in store"
+                    icon={HiOutlineCube}
+                    tone="neutral"
+                />
+                <StatCard
+                    label="Total Stock (Pcs)"
+                    value={stats.totalQty.toLocaleString("en-IN")}
+                    caption="Pieces available"
+                    icon={HiOutlineTag}
+                    tone="info"
+                />
+                <StatCard
+                    label="Total Stock (Kg)"
+                    value={`${stats.totalWeight.toLocaleString("en-IN", { maximumFractionDigits: 2 })} Kg`}
+                    caption="Kilograms in inventory"
+                    icon={HiOutlineScale}
+                    tone="purple"
+                />
+                <StatCard
+                    label="Stock Alerts"
+                    value={stats.lowOrOutStockCount}
+                    caption="Low or out of stock SKUs"
+                    icon={HiOutlineExclamationTriangle}
+                    tone="danger"
+                    highlight={stats.lowOrOutStockCount > 0}
+                />
+            </StatGrid>
 
             {/* Single Tab: AG Grid Table */}
             <AgGridTable

@@ -13,6 +13,7 @@ import {
     HiOutlineArrowDownTray,
 } from "react-icons/hi2";
 import { generateSalarySlipPdf, formatMonthLabel } from "../utils/salarySlipPdf";
+import { BRAND } from "@/config/brand";
 
 export const SalarySlipModal = ({
     isOpen,
@@ -51,7 +52,7 @@ export const SalarySlipModal = ({
                                 Salary Slip Preview
                             </DialogTitle>
                             <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-                                {formatMonthLabel(paymentMonth)} &bull; Swara Enterprises
+                                {formatMonthLabel(paymentMonth)} &bull; {BRAND.name}
                             </DialogDescription>
                         </div>
                     </div>

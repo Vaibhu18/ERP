@@ -366,7 +366,7 @@ export const SaleInvoice = ({ sell, onClose }) => {
                                         className="text-3xl sm:text-3xl font-black text-[#534685] tracking-wider uppercase"
                                         style={{ color: "#534685" }}
                                     >
-                                        INVOICE
+                                        Sale INVOICE
                                     </h2>
                                     <p className="text-xs font-semibold text-slate-700">{formattedDate}</p>
                                     <p className="text-[11px] text-slate-500">Bill #{billNumber}</p>

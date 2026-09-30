@@ -78,8 +78,8 @@ export function SearchableSelect({
                 disabled={disabled}
                 onClick={handleToggle}
                 className={cn(
-                    "w-full h-10 px-3 py-2 rounded-lg border border-input bg-background text-sm text-foreground flex items-center justify-between text-left transition-all outline-none focus:border-ring focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer shadow-2xs hover:bg-muted/30",
-                    isOpen && "border-ring ring-1 ring-ring"
+                    "w-full h-10 px-3 py-2 rounded-lg border border-input bg-background text-sm text-foreground flex items-center justify-between text-left transition-all outline-none focus:border-ring focus:ring-3 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer shadow-xs hover:bg-muted/30",
+                    isOpen && "border-ring ring-3 ring-ring/50"
                 )}
             >
                 <div className="flex-1 min-w-0 pr-2">

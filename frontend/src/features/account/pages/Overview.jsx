@@ -1,11 +1,10 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
     HiOutlineBanknotes,
     HiOutlineArrowDownCircle,
     HiOutlineArrowUpCircle,
-    HiOutlineCurrencyRupee,
     HiOutlineArrowPath,
     HiOutlinePlus,
     HiOutlineDocumentArrowDown,
@@ -21,9 +20,12 @@ import { CgSpinner } from "react-icons/cg";
 import AgGridTable from "@/components/reusables/AgGridTable";
 import DateFilter from "@/components/reusables/DateFilter";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
+import { formatINR } from "@/utils/format";
+import PageHeader from "@/components/page/PageHeader";
 import { useAccount } from "../accountContext";
 import { useCustomer } from "@/features/customer/customerContext";
-import { exportToExcel } from "@/utils/excelExport";
+import { exportToExcel, describeDateRange } from "@/utils/excelExport";
 import { getLast30DaysRange } from "@/utils/dateUtils";
 
 export const Overview = () => {
@@ -46,6 +48,7 @@ export const Overview = () => {
         label: "Last 30 Days",
     });
     const [isExporting, setIsExporting] = useState(false);
+    const gridRef = useRef(null);
 
     // Filtered transaction calculations for the active date range
     const periodStats = useMemo(() => {
@@ -122,36 +125,62 @@ export const Overview = () => {
 
     // Export transactions to Excel
     const handleExportExcel = useCallback(async () => {
-        if (!transactions || transactions.length === 0) {
+        // Exactly what the table shows: date range + table search, column filters and sort
+        const visibleTransactions = gridRef.current?.getVisibleRows?.() ?? transactions;
+        if (!visibleTransactions || visibleTransactions.length === 0) {
             toast.error("No transactions to export");
             return;
         }
 
         setIsExporting(true);
         try {
-            const exportData = transactions.map((tx, idx) => {
+            const exportData = visibleTransactions.map((tx, idx) => {
                 const cust = tx.custId;
                 const custName = cust
                     ? cust.customerType === "Farmer"
                         ? cust.farmerName
                         : `${cust.companyName || ""}${cust.ownerName ? ` (${cust.ownerName})` : ""}`
                     : "Unknown Party";
+                const amount = Number(tx.totalAmount || 0);
 
                 return {
-                    "Sr. No": idx + 1,
-                    Date: tx.date ? new Date(tx.date).toLocaleDateString("en-IN") : "-",
-                    Type: tx.transactionType || "-",
-                    Customer: custName,
-                    "Customer Type": cust?.customerType || "-",
-                    Contact: cust?.contact || "-",
-                    Mode: tx.transactionMode || tx.paymentMode || "-",
-                    "Amount (INR)": Number(tx.totalAmount || 0).toFixed(2),
-                    Remark: tx.remark || "-",
-                    "Created By": tx.createdBy?.name || "-",
+                    sr: idx + 1,
+                    date: tx.date,
+                    type: tx.transactionType || "",
+                    customer: custName,
+                    customerType: cust?.customerType || "",
+                    contact: cust?.contact || "",
+                    mode: tx.transactionMode || tx.paymentMode || "",
+                    credit: tx.transactionType === "Credit" ? amount : null,
+                    debit: tx.transactionType === "Debit" ? amount : null,
+                    remark: tx.remark || "",
+                    createdBy: tx.createdBy?.name || "",
                 };
             });
 
-            await exportToExcel(exportData, `Account_Transactions_${dateRange.startDate}_to_${dateRange.endDate}`);
+            await exportToExcel({
+                data: exportData,
+                columns: [
+                    { header: "#", key: "sr", type: "index" },
+                    { header: "Date", key: "date", type: "date" },
+                    { header: "Type", key: "type", tone: (value) => (value === "Credit" ? "success" : "danger") },
+                    { header: "Customer / Party", key: "customer" },
+                    { header: "Customer Type", key: "customerType" },
+                    { header: "Contact", key: "contact" },
+                    { header: "Mode", key: "mode" },
+                    { header: "Credit In (₹)", key: "credit", type: "currency", total: true },
+                    { header: "Debit Out (₹)", key: "debit", type: "currency", total: true },
+                    { header: "Remark", key: "remark", width: 36 },
+                    { header: "Recorded By", key: "createdBy" },
+                ],
+                fileName: `Account_Transactions_${dateRange.startDate}_to_${dateRange.endDate}`,
+                sheetName: "Account Overview",
+                title: "Accounts Overview — Transactions",
+                filters: [
+                    { label: "Period", value: describeDateRange(dateRange.startDate, dateRange.endDate) },
+                    { label: "Search", value: gridRef.current?.getSearchText?.() },
+                ],
+            });
             toast.success("Transactions exported successfully");
         } catch (err) {
             toast.error("Export failed", { description: err.message });
@@ -306,137 +335,54 @@ export const Overview = () => {
     const isLoading = isAccountLoading || isTransactionsLoading || isCustomersLoading;
 
     return (
-        <div className="w-full space-y-4">
-            {/* Header with Quick Actions */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border/80 rounded-2xl p-4 sm:p-5 shadow-xs">
-                <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                        <div className="size-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                            <HiOutlineBanknotes className="size-5" />
-                        </div>
-                        <div>
-                            <h1 className="text-xl font-bold text-foreground tracking-tight">Accounts Overview</h1>
-                            <p className="text-xs text-muted-foreground">
-                                Live financial summary, balance sheets, and transactional cashflow.
-                            </p>
-                        </div>
-                    </div>
-                </div>
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Accounts Overview"
+                description="Live financial summary, balance sheets, and transactional cashflow."
+                actions={
+                    <>
+                        <Button type="button" variant="outline" onClick={handleRefresh} disabled={isLoading} className="cursor-pointer">
+                            <HiOutlineArrowPath className={isLoading ? "animate-spin" : ""} />
+                            <span>Refresh</span>
+                        </Button>
+                        <Button type="button" onClick={() => navigate("/accounts/transactions?tab=add")} className="cursor-pointer">
+                            <HiOutlinePlus />
+                            <span>New Transaction</span>
+                        </Button>
+                    </>
+                }
+            />
 
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleRefresh}
-                        disabled={isLoading}
-                        className="h-9 px-3 gap-1.5 text-xs font-semibold cursor-pointer rounded-lg border-border/80 shadow-xs"
-                    >
-                        <HiOutlineArrowPath className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
-                        <span>Refresh</span>
-                    </Button>
-
-                    <Button
-                        type="button"
-                        onClick={() => navigate("/accounts/transactions?tab=add")}
-                        className="h-9 px-4 gap-1.5 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
-                    >
-                        <HiOutlinePlus className="w-4 h-4" />
-                        <span>New Transaction</span>
-                    </Button>
-                </div>
-            </div>
-
-            {/* TOP 3 MAIN ACCOUNT FINANCIAL METRICS */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 lg:gap-4">
-                {/* 1. Account Balance */}
-                <div className="bg-card border border-border/80 rounded-xl p-4 sm:p-5 shadow-xs flex items-center justify-between group hover:border-indigo-500/40 transition-colors">
-                    <div className="space-y-1 min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Account Balance
-                        </p>
-                        <p
-                            className={`text-2xl sm:text-3xl font-bold tracking-tight truncate ${Number(account?.balance || 0) >= 0
-                                ? "text-indigo-600 dark:text-indigo-400"
-                                : "text-rose-600 dark:text-rose-400"
-                                }`}
-                        >
-                            ₹{Number(account?.balance || 0).toLocaleString("en-IN", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                            })}
-                        </p>
-                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-medium">
-                            <span className="relative flex h-2 w-2">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
-                                <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-500"></span>
-                            </span>
-                            <span>Live Net Cash & Bank Vault</span>
-                        </div>
-                    </div>
-                    <div className="size-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                        <HiOutlineBanknotes className="size-6" />
-                    </div>
-                </div>
-
-                {/* 2. Total Receivable */}
-                <div
+            <StatGrid columns={3}>
+                <StatCard
+                    label="Account Balance"
+                    value={formatINR(account?.balance)}
+                    caption="Live net cash & bank balance"
+                    icon={HiOutlineBanknotes}
+                    tone={Number(account?.balance || 0) >= 0 ? "success" : "danger"}
+                    highlight
+                />
+                <StatCard
+                    label="Total Receivable"
+                    value={formatINR(account?.receivableAmount)}
+                    caption="Money to collect from customers"
+                    icon={HiOutlineArrowDownCircle}
+                    tone="warning"
+                    highlight
                     onClick={() => navigate("/accounts/receivable")}
-                    className="bg-card border border-border/80 rounded-xl p-4 sm:p-5 shadow-xs flex items-center justify-between group hover:border-amber-500/40 transition-all cursor-pointer"
-                    title="Click to view all Receivable parties"
-                >
-                    <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-1">
-                            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                Total Receivable
-                            </p>
-                            <HiOutlineArrowRight className="size-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                        </div>
-                        <p className="text-2xl sm:text-3xl font-bold text-amber-600 dark:text-amber-400 tracking-tight truncate">
-                            ₹{Number(account?.receivableAmount || 0).toLocaleString("en-IN", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                            })}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                            <HiOutlineArrowDownCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                            <span>Money to collect from customers</span>
-                        </p>
-                    </div>
-                    <div className="size-12 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                        <HiOutlineCurrencyRupee className="size-6" />
-                    </div>
-                </div>
-
-                {/* 3. Total Payable */}
-                <div
+                    title="View all receivable parties"
+                />
+                <StatCard
+                    label="Total Payable"
+                    value={formatINR(account?.payableAmount)}
+                    caption="Money to pay vendors & farmers"
+                    icon={HiOutlineArrowUpCircle}
+                    tone="danger"
+                    highlight
                     onClick={() => navigate("/accounts/payable")}
-                    className="bg-card border border-border/80 rounded-xl p-4 sm:p-5 shadow-xs flex items-center justify-between group hover:border-rose-500/40 transition-all cursor-pointer"
-                    title="Click to view all Payable parties"
-                >
-                    <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-1">
-                            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                Total Payable
-                            </p>
-                            <HiOutlineArrowRight className="size-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                        </div>
-                        <p className="text-2xl sm:text-3xl font-bold text-rose-600 dark:text-rose-400 tracking-tight truncate">
-                            ₹{Number(account?.payableAmount || 0).toLocaleString("en-IN", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                            })}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                            <HiOutlineArrowUpCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                            <span>Money to disburse to vendors/farmers</span>
-                        </p>
-                    </div>
-                    <div className="size-12 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                        <HiOutlineCurrencyRupee className="size-6" />
-                    </div>
-                </div>
-            </div>
+                    title="View all payable parties"
+                />
+            </StatGrid>
 
             {/* QUICK PENDING OUTSTANDINGS PREVIEW CARDS */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -616,6 +562,7 @@ export const Overview = () => {
 
                 {/* Transactions Table for selected date range */}
                 <AgGridTable
+                    ref={gridRef}
                     rowData={transactions}
                     columnDefs={columnDefs}
                     isLoading={isTransactionsLoading}

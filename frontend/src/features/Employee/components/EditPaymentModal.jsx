@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
 import { CgSpinner } from "react-icons/cg";
-import { HiOutlinePencilSquare, HiOutlineCheck, } from "react-icons/hi2";
+import { HiOutlineCheck, } from "react-icons/hi2";
 
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, } from "@/components/ui/select";
@@ -11,6 +11,7 @@ import { paymentService } from "../payroll.service";
 import { errorFormatter } from "@/utils/errorFormatter";
 import { formatMonthLabel } from "../utils/salarySlipPdf";
 
+import { FormLabel } from "@/components/form/Field";
 const EditPaymentForm = ({ paymentRecord, onClose, onUpdateSuccess }) => {
     const today = useMemo(() => new Date(), []);
     const todayStr = useMemo(
@@ -121,26 +122,25 @@ const EditPaymentForm = ({ paymentRecord, onClose, onUpdateSuccess }) => {
             <div className="grid grid-cols-2 gap-3">
                 {/* Payment Date */}
                 <div>
-                    <label className="block text-xs font-semibold text-foreground/80 mb-1">
-                        Payment Date <span className="text-red-500">*</span>
-                    </label>
+                    <FormLabel required>
+                        Payment Date
+                    </FormLabel>
                     <Input
                         type="date"
                         required
                         value={paymentDate}
                         max={todayStr}
                         onChange={(e) => setPaymentDate(e.target.value)}
-                        className="h-9 text-xs"
                     />
                 </div>
 
                 {/* Payment Mode */}
                 <div>
-                    <label className="block text-xs font-semibold text-foreground/80 mb-1">
-                        Payment Mode <span className="text-red-500">*</span>
-                    </label>
+                    <FormLabel required>
+                        Payment Mode
+                    </FormLabel>
                     <Select value={paymentMode} onValueChange={setPaymentMode}>
-                        <SelectTrigger className="w-full h-9 text-xs">
+                        <SelectTrigger className="w-full">
                             <SelectValue placeholder="Mode" />
                         </SelectTrigger>
                         <SelectContent>
@@ -155,9 +155,9 @@ const EditPaymentForm = ({ paymentRecord, onClose, onUpdateSuccess }) => {
             <div className="grid grid-cols-2 gap-3">
                 {/* Total Payable Days */}
                 <div>
-                    <label className="block text-xs font-semibold text-foreground/80 mb-1">
-                        Total Payable Days <span className="text-red-500">*</span>
-                    </label>
+                    <FormLabel required>
+                        Total Payable Days
+                    </FormLabel>
                     <Input
                         type="number"
                         step="0.5"
@@ -166,15 +166,14 @@ const EditPaymentForm = ({ paymentRecord, onClose, onUpdateSuccess }) => {
                         required
                         value={totalPayableDays}
                         onChange={(e) => setTotalPayableDays(e.target.value)}
-                        className="h-9 text-xs font-semibold"
                     />
                 </div>
 
                 {/* Rate / Day */}
                 <div>
-                    <label className="block text-xs font-semibold text-foreground/80 mb-1">
-                        Rate / Day (Rs.) <span className="text-red-500">*</span>
-                    </label>
+                    <FormLabel required>
+                        Rate / Day (Rs.)
+                    </FormLabel>
                     <Input
                         type="number"
                         step="0.01"
@@ -182,7 +181,6 @@ const EditPaymentForm = ({ paymentRecord, onClose, onUpdateSuccess }) => {
                         required
                         value={perDay}
                         onChange={(e) => setPerDay(e.target.value)}
-                        className="h-9 text-xs font-semibold"
                     />
                 </div>
             </div>
@@ -190,19 +188,19 @@ const EditPaymentForm = ({ paymentRecord, onClose, onUpdateSuccess }) => {
             <div className="grid grid-cols-2 gap-3">
                 {/* Gross Salary (Computed) */}
                 <div>
-                    <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    <FormLabel className="text-muted-foreground">
                         Gross Salary (Rs.)
-                    </label>
-                    <div className="h-9 px-3 rounded-lg border border-border/80 bg-muted/30 flex items-center font-bold text-foreground">
+                    </FormLabel>
+                    <div className="flex h-10 items-center rounded-lg border border-input bg-muted/40 px-3 text-sm font-semibold text-foreground">
                         Rs. {grossSalary.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                     </div>
                 </div>
 
                 {/* Advance Deduction */}
                 <div>
-                    <label className="block text-xs font-semibold text-foreground/80 mb-1">
-                        Advance Deduct (Rs.) <span className="text-red-500">*</span>
-                    </label>
+                    <FormLabel required>
+                        Advance Deduct (Rs.)
+                    </FormLabel>
                     <Input
                         type="number"
                         step="0.01"
@@ -211,7 +209,7 @@ const EditPaymentForm = ({ paymentRecord, onClose, onUpdateSuccess }) => {
                         required
                         value={advancedAmount}
                         onChange={(e) => setAdvancedAmount(e.target.value)}
-                        className="h-9 text-xs font-semibold text-rose-600 dark:text-rose-400"
+                        className="font-semibold text-rose-600 dark:text-rose-400"
                     />
                 </div>
             </div>
@@ -237,18 +235,16 @@ const EditPaymentForm = ({ paymentRecord, onClose, onUpdateSuccess }) => {
                 <Button
                     type="button"
                     variant="outline"
-                    size="sm"
                     disabled={isSubmitting}
                     onClick={onClose}
-                    className="h-9 px-4 text-xs font-semibold cursor-pointer"
+                    className="cursor-pointer px-4"
                 >
                     Cancel
                 </Button>
                 <Button
                     type="submit"
-                    size="sm"
                     disabled={isSubmitting}
-                    className="h-9 px-4 text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs cursor-pointer active:scale-98 disabled:opacity-60 gap-1.5"
+                    className="cursor-pointer px-4"
                 >
                     {isSubmitting ? (
                         <>
@@ -283,18 +279,13 @@ export const EditPaymentModal = ({
         <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
             <DialogContent className="w-[95vw] sm:max-w-md border border-border bg-card">
                 <DialogHeader className="border-b border-border/80 pb-3">
-                    <div className="flex items-center gap-2.5">
-                        <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                            <HiOutlinePencilSquare className="size-4.5" />
-                        </div>
-                        <div>
-                            <DialogTitle className="text-base font-bold text-foreground">
+                    <div>
+                            <DialogTitle className="text-base font-semibold text-foreground">
                                 Edit Salary Payment Record
                             </DialogTitle>
                             <DialogDescription className="text-xs text-muted-foreground mt-0.5">
                                 {empName} &bull; {formatMonthLabel(paymentMonth)}
                             </DialogDescription>
-                        </div>
                     </div>
                 </DialogHeader>
 

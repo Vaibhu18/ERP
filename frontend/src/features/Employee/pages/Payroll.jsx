@@ -12,13 +12,18 @@ import {
     HiOutlineDocumentText,
     HiOutlinePencilSquare,
     HiOutlineTrash,
-    HiOutlineMagnifyingGlass,
     HiOutlineExclamationTriangle,
 } from "react-icons/hi2";
 import { CgSpinner } from "react-icons/cg";
 
 import AgGridTable from "@/components/reusables/AgGridTable";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
+import { formatINR } from "@/utils/format";
+import PageHeader from "@/components/page/PageHeader";
+import PageTabs from "@/components/page/PageTabs";
+import FilterBar, { FILTER_CONTROL } from "@/components/page/FilterBar";
+import { cn } from "@/lib/utils";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -61,7 +66,6 @@ export const PayrollPage = () => {
     const [paidPayments, setPaidPayments] = useState([]);
     const [isLoading, setIsLoading] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
-    const [searchText, setSearchText] = useState("");
 
     // Modal dialog states
     const [previewSlipTarget, setPreviewSlipTarget] = useState(null);
@@ -256,47 +260,48 @@ export const PayrollPage = () => {
         try {
             if (activeTab === "pending") {
                 const exportColumns = [
-                    { header: "#", key: "index", width: 8, formatter: (_, __, i) => i + 1 },
-                    { header: "Employee Name", key: "name", width: 25 },
-                    { header: "Contact", key: "contact", width: 16 },
-                    { header: "Gender", key: "gender", width: 12 },
-                    { header: "Full Days", key: "fullDays", width: 12 },
-                    { header: "Half Days", key: "halfDays", width: 12 },
-                    { header: "Total Payable Days", key: "totalPayableDays", width: 18 },
+                    { header: "#", key: "index", type: "index", formatter: (_, __, i) => i + 1 },
+                    { header: "Employee Name", key: "name" },
+                    { header: "Contact", key: "contact" },
+                    { header: "Gender", key: "gender" },
+                    { header: "Full Days", key: "fullDays", type: "integer" },
+                    { header: "Half Days", key: "halfDays", type: "integer" },
+                    { header: "Total Payable Days", key: "totalPayableDays", type: "number" },
                     {
                         header: "Rate / Day (Rs.)",
                         key: "perDay",
-                        width: 15,
-                        formatter: (val) => `Rs.${Number(val || 0).toLocaleString("en-IN")}`,
+                        type: "currency",
                     },
                     {
                         header: "Gross Salary (Rs.)",
                         key: "grossSalary",
-                        width: 16,
-                        formatter: (val) => `Rs.${Number(val || 0).toLocaleString("en-IN")}`,
+                        type: "currency",
+                        total: true,
                     },
                     {
                         header: "Standing Advance (Rs.)",
                         key: "standingAdvance",
-                        width: 20,
-                        formatter: (val) => `Rs.${Number(val || 0).toLocaleString("en-IN")}`,
+                        type: "currency",
+                        total: true,
                     },
                     {
                         header: "Advance Deducted (Rs.)",
                         key: "advancedAmount",
-                        width: 20,
-                        formatter: (val) => `Rs.${Number(val || 0).toLocaleString("en-IN")}`,
+                        type: "currency",
+                        total: true,
                     },
                     {
                         header: "Net Payable (Rs.)",
                         key: "netPayableAmount",
-                        width: 18,
-                        formatter: (val) => `Rs.${Number(val || 0).toLocaleString("en-IN")}`,
+                        type: "currency",
+                        total: true,
                     },
-                    { header: "Status", key: "status", width: 14 },
+                    { header: "Status", key: "status", tone: (val) => (val === "Paid" ? "success" : "warning") },
                 ];
 
-                const rows = pendingEmployees.map((emp) => ({
+                const visiblePending = pendingGridRef.current?.getVisibleRows?.() ?? pendingEmployees;
+                if (!visiblePending.length) throw new Error("No pending salary records to export.");
+                const rows = visiblePending.map((emp) => ({
                     name: emp.name || "",
                     contact: emp.contact || "",
                     gender: emp.gender || "",
@@ -314,55 +319,60 @@ export const PayrollPage = () => {
                 await exportToExcel({
                     data: rows,
                     columns: exportColumns,
-                    fileName: `Swara_Pending_Payroll_${activePaymentMonth}.xlsx`,
-                    sheetName: "Pending Payroll",
-                    title: `SWARA ENTERPRISES - PENDING SALARY (${formatMonthLabel(activePaymentMonth)})`,
+                    fileName: `Pending_Salaries_${activePaymentMonth}`,
+                    sheetName: "Pending Salaries",
+                    title: "Pending Salaries",
+                    filters: [
+                        { label: "Month", value: formatMonthLabel(activePaymentMonth) },
+                        { label: "Search", value: pendingGridRef.current?.getSearchText?.() },
+                    ],
                 });
             } else {
                 const exportColumns = [
-                    { header: "#", key: "index", width: 8, formatter: (_, __, i) => i + 1 },
-                    { header: "Employee Name", key: "name", width: 25 },
-                    { header: "Contact", key: "contact", width: 16 },
-                    { header: "Payment Month", key: "paymentMonth", width: 16 },
-                    { header: "Payment Date", key: "paymentDate", width: 16 },
-                    { header: "Total Days", key: "totalPayableDays", width: 14 },
+                    { header: "#", key: "index", type: "index", formatter: (_, __, i) => i + 1 },
+                    { header: "Employee Name", key: "name" },
+                    { header: "Contact", key: "contact" },
+                    { header: "Payment Month", key: "paymentMonth", formatter: (val) => formatMonthLabel(val) },
+                    { header: "Payment Date", key: "paymentDate", type: "date" },
+                    { header: "Total Days", key: "totalPayableDays", type: "number" },
                     {
                         header: "Rate / Day (Rs.)",
                         key: "perDay",
-                        width: 15,
-                        formatter: (val) => `Rs.${Number(val || 0).toLocaleString("en-IN")}`,
+                        type: "currency",
                     },
                     {
                         header: "Gross Salary (Rs.)",
                         key: "grossSalary",
-                        width: 16,
-                        formatter: (val) => `Rs.${Number(val || 0).toLocaleString("en-IN")}`,
+                        type: "currency",
+                        total: true,
                     },
                     {
                         header: "Advance Deducted (Rs.)",
                         key: "advancedAmount",
-                        width: 20,
-                        formatter: (val) => `Rs.${Number(val || 0).toLocaleString("en-IN")}`,
+                        type: "currency",
+                        total: true,
                     },
                     {
                         header: "Net Paid (Rs.)",
                         key: "netPayableAmount",
-                        width: 16,
-                        formatter: (val) => `Rs.${Number(val || 0).toLocaleString("en-IN")}`,
+                        type: "currency",
+                        total: true,
                     },
-                    { header: "Payment Mode", key: "paymentMode", width: 14 },
-                    { header: "Disbursed By", key: "createdBy", width: 20 },
-                    { header: "Status", key: "status", width: 14 },
+                    { header: "Payment Mode", key: "paymentMode" },
+                    { header: "Disbursed By", key: "createdBy" },
+                    { header: "Status", key: "status", tone: (val) => (val === "Paid" ? "success" : "warning") },
                 ];
 
-                const rows = paidPayments.map((p) => {
+                const visiblePaid = paidGridRef.current?.getVisibleRows?.() ?? paidPayments;
+                if (!visiblePaid.length) throw new Error("No paid salary records to export.");
+                const rows = visiblePaid.map((p) => {
                     const days = Number(p.totalPayableDays || 0);
                     const rate = Number(p.perDay || 0);
                     return {
                         name: p.empId?.name || "N/A",
                         contact: p.empId?.contact || "N/A",
                         paymentMonth: p.paymentMonth || "",
-                        paymentDate: p.date ? new Date(p.date).toISOString().split("T")[0] : "",
+                        paymentDate: p.date,
                         totalPayableDays: days,
                         perDay: rate,
                         grossSalary: Number((days * rate).toFixed(2)),
@@ -377,9 +387,13 @@ export const PayrollPage = () => {
                 await exportToExcel({
                     data: rows,
                     columns: exportColumns,
-                    fileName: `Swara_Paid_Payroll_${activePaymentMonth}.xlsx`,
-                    sheetName: "Paid Payroll",
-                    title: `SWARA ENTERPRISES - PAID SALARIES (${formatMonthLabel(activePaymentMonth)})`,
+                    fileName: `Paid_Salaries_${activePaymentMonth}`,
+                    sheetName: "Paid Salaries",
+                    title: "Paid Salaries",
+                    filters: [
+                        { label: "Month", value: formatMonthLabel(activePaymentMonth) },
+                        { label: "Search", value: paidGridRef.current?.getSearchText?.() },
+                    ],
                 });
             }
 
@@ -443,7 +457,7 @@ export const PayrollPage = () => {
                                 type="button"
                                 onClick={() => handleOpenPayModal(emp)}
                                 title="Pay Salary"
-                                className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-md bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white text-[11px] font-semibold shadow-2xs transition-all cursor-pointer active:scale-98"
+                                className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[11px] font-semibold shadow-2xs transition-all cursor-pointer active:scale-98"
                             >
                                 <HiOutlineBanknotes className="w-3.5 h-3.5" />
                                 <span>Pay</span>
@@ -735,296 +749,177 @@ export const PayrollPage = () => {
     const yearOptions = useMemo(() => getYearOptions(), []);
     const currentRowCount = activeTab === "pending" ? pendingEmployees.length : paidPayments.length;
 
-    // Reset to current month
+    const isCurrentMonth = selectedYear === currentYearStr && selectedMonthIndex === currentMonthIndexStr;
+
+    // Back to the current month
     const handleReset = () => {
         setSelectedYear(currentYearStr);
         setSelectedMonthIndex(currentMonthIndexStr);
-        setSearchText("");
-        if (activeTab === "pending" && pendingGridRef.current?.setQuickFilter) {
-            pendingGridRef.current.setQuickFilter("");
-        }
-        if (activeTab === "paid" && paidGridRef.current?.setQuickFilter) {
-            paidGridRef.current.setQuickFilter("");
-        }
-        toast.info("Reset to current month");
     };
 
-    // Handle search input change → push to active grid
-    const handleSearchChange = (e) => {
-        const val = e.target.value;
-        setSearchText(val);
-        if (activeTab === "pending" && pendingGridRef.current?.setQuickFilter) {
-            pendingGridRef.current.setQuickFilter(val);
-        }
-        if (activeTab === "paid" && paidGridRef.current?.setQuickFilter) {
-            paidGridRef.current.setQuickFilter(val);
-        }
-    };
-
-    // Export-only toolbar action (title + onRefresh handled by AgGridTable)
-    const exportToolbarAction = (
-        <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleExportExcel}
-            disabled={isExporting || currentRowCount === 0}
-            className="h-9 px-3 rounded-lg border-border bg-card hover:bg-muted text-foreground text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-            title="Export to Excel Spreadsheet"
-        >
-            {isExporting ? (
-                <CgSpinner className="w-4 h-4 animate-spin text-primary" />
-            ) : (
-                <HiOutlineDocumentArrowDown className="w-4 h-4 text-primary" />
-            )}
-            <span>Export Excel</span>
-        </Button>
-    );
-
-    // Filter row: search + month-year + reset
-    const filterRow = (
-        <div className="flex flex-wrap items-center gap-2.5 px-0 py-1">
-            {/* Search input */}
-            <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <HiOutlineMagnifyingGlass className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
-                <input
-                    type="text"
-                    placeholder={activeTab === "pending" ? "Search by employee name, contact..." : "Search by name, mode, disbursal..."}
-                    value={searchText}
-                    onChange={handleSearchChange}
-                    className="w-full h-9 pl-9 pr-3 rounded-lg border border-input bg-background text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-ring focus:ring-1 focus:ring-ring transition-colors"
-                />
-            </div>
-
-            {/* Month stepper */}
-            <div className="flex items-center rounded-lg border border-border bg-card shadow-2xs p-0.5">
-                <button
-                    type="button"
-                    onClick={() => handleStepMonth(-1)}
-                    className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                    title="Previous Month"
-                >
-                    <HiOutlineChevronLeft className="w-4 h-4" />
-                </button>
-                <div className="px-3 text-xs font-bold text-foreground tracking-wide select-none min-w-[120px] text-center">
-                    {formatMonthLabel(activePaymentMonth)}
-                </div>
-                <button
-                    type="button"
-                    onClick={() => handleStepMonth(1)}
-                    className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                    title="Next Month"
-                >
-                    <HiOutlineChevronRight className="w-4 h-4" />
-                </button>
-            </div>
-
-            {/* Month select — desktop only */}
-            <div className="hidden sm:block">
-                <Select value={selectedMonthIndex} onValueChange={setSelectedMonthIndex}>
-                    <SelectTrigger className="w-[125px] h-9 text-xs">
-                        <SelectValue placeholder="Month" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {MONTHS_LIST.map((m) => (
-                            <SelectItem key={m.value} value={m.value} className="text-xs">{m.label}</SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-            </div>
-
-            {/* Year select — desktop only */}
-            <div className="hidden sm:block">
-                <Select value={selectedYear} onValueChange={setSelectedYear}>
-                    <SelectTrigger className="w-[90px] h-9 text-xs">
-                        <SelectValue placeholder="Year" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {yearOptions.map((y) => (
-                            <SelectItem key={y.value} value={y.value} className="text-xs">{y.label}</SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-            </div>
-
-            {/* Apply / Refresh */}
+    // Table toolbar: same Refresh + Export pair as every other list page
+    const tableToolbarActions = (
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
             <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => fetchPayrollData(activePaymentMonth)}
                 disabled={isLoading}
-                className="h-9 px-3 text-xs font-semibold gap-1.5 cursor-pointer"
+                className="h-9 px-3 gap-1.5 text-xs font-semibold cursor-pointer justify-center rounded-lg border-border/80 shadow-xs"
+                title="Refresh Table Data"
             >
-                <HiOutlineArrowPath className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+                <HiOutlineArrowPath className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
                 <span>Refresh</span>
             </Button>
-
-            {/* Reset */}
             <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleReset}
-                className="h-9 px-3 text-xs font-semibold gap-1.5 cursor-pointer"
-                title="Reset to current month"
+                onClick={handleExportExcel}
+                disabled={isExporting || currentRowCount === 0}
+                className="h-9 px-3 gap-1.5 text-xs font-semibold cursor-pointer justify-center rounded-lg border-border/80 shadow-xs"
+                title="Export to Excel Spreadsheet"
             >
-                <span>Reset</span>
+                {isExporting ? (
+                    <CgSpinner className="w-4 h-4 animate-spin text-primary" />
+                ) : (
+                    <HiOutlineDocumentArrowDown className="w-4 h-4 text-primary" />
+                )}
+                <span>Export Excel</span>
             </Button>
         </div>
     );
 
+    // Filter bar: payroll runs per month, so the filter is a month picker
+    const filterRow = (
+        <FilterBar>
+            <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleStepMonth(-1)}
+                aria-label="Previous month"
+                className={cn(FILTER_CONTROL, "w-9 cursor-pointer px-0")}
+            >
+                <HiOutlineChevronLeft className="size-4" />
+            </Button>
+            <Select value={selectedMonthIndex} onValueChange={setSelectedMonthIndex}>
+                <SelectTrigger aria-label="Month" className={cn(FILTER_CONTROL, "min-w-32")}>
+                    <SelectValue placeholder="Month" />
+                </SelectTrigger>
+                <SelectContent className="max-h-56 rounded-xl">
+                    {MONTHS_LIST.map((m) => (
+                        <SelectItem key={m.value} value={m.value} className="cursor-pointer text-[13px]">{m.label}</SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+            <Select value={selectedYear} onValueChange={setSelectedYear}>
+                <SelectTrigger aria-label="Year" className={cn(FILTER_CONTROL, "min-w-24")}>
+                    <SelectValue placeholder="Year" />
+                </SelectTrigger>
+                <SelectContent className="rounded-xl">
+                    {yearOptions.map((y) => (
+                        <SelectItem key={y.value} value={y.value} className="cursor-pointer text-[13px]">{y.label}</SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+            <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleStepMonth(1)}
+                aria-label="Next month"
+                className={cn(FILTER_CONTROL, "w-9 cursor-pointer px-0")}
+            >
+                <HiOutlineChevronRight className="size-4" />
+            </Button>
+            {!isCurrentMonth && (
+                <Button type="button" variant="ghost" onClick={handleReset} className="h-9 cursor-pointer text-[13px]">
+                    Back to current month
+                </Button>
+            )}
+        </FilterBar>
+    );
+
     return (
-        <div className="w-full space-y-4 p-1 pb-10">
-            {/* Page Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-3">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0 shadow-2xs">
-                        <HiOutlineBanknotes className="w-5 h-5" />
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold text-foreground tracking-tight flex items-center gap-2 flex-wrap">
-                            <span>Employee Payroll</span>
-                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-muted text-muted-foreground border border-border/60">
-                                {formatMonthLabel(activePaymentMonth)}
-                            </span>
-                        </h1>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Process monthly payroll, advance deductions, and generate official ERP salary slips.
-                        </p>
-                    </div>
-                </div>
-            </div>
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Employee Payroll"
+                badge={formatMonthLabel(activePaymentMonth)}
+                description="Process monthly payroll, advance deductions, and generate official ERP salary slips."
+                tabs={
+                    <PageTabs
+                        value={activeTab}
+                        onChange={setActiveTab}
+                        items={[
+                            { value: "pending", label: "Pending Salary", count: pendingEmployees.length },
+                            { value: "paid", label: "Paid Salary", count: paidPayments.length },
+                        ]}
+                    />
+                }
+            />
 
-            {/* KPI Cards — Matching Attendance & Employee styles */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-border transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Total Staff</span>
-                        <div className="w-7 h-7 rounded-lg bg-slate-500/10 flex items-center justify-center">
-                            <HiOutlineUsers className="w-4 h-4 text-slate-500" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-foreground">{summaryStats.totalEmployees}</div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Active employees</div>
-                </div>
+            <StatGrid>
+                <StatCard
+                    label="Total Staff"
+                    value={summaryStats.totalEmployees}
+                    caption="Active employees"
+                    icon={HiOutlineUsers}
+                    tone="neutral"
+                />
+                <StatCard
+                    label="Pending Payout"
+                    value={formatINR(summaryStats.totalPendingAmount, 0)}
+                    caption={`${summaryStats.totalPendingCount} pending employees`}
+                    icon={HiOutlineClock}
+                    tone="warning"
+                    highlight
+                />
+                <StatCard
+                    label="Paid Disbursed"
+                    value={formatINR(summaryStats.totalPaidAmount, 0)}
+                    caption={`${summaryStats.totalPaidCount} processed payments`}
+                    icon={HiOutlineCheckCircle}
+                    tone="success"
+                    highlight
+                />
+                <StatCard
+                    label="Gross Salary"
+                    value={formatINR(summaryStats.totalGrossSalary, 0)}
+                    caption="Before deductions"
+                    icon={HiOutlineBanknotes}
+                    tone="brand"
+                />
+            </StatGrid>
 
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-amber-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Pending Payout</span>
-                        <div className="w-7 h-7 rounded-lg bg-amber-500/10 flex items-center justify-center">
-                            <HiOutlineClock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-amber-600 dark:text-amber-400">
-                        Rs. {summaryStats.totalPendingAmount.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">{summaryStats.totalPendingCount} pending employees</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-emerald-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Paid Disbursed</span>
-                        <div className="w-7 h-7 rounded-lg bg-emerald-500/10 flex items-center justify-center">
-                            <HiOutlineCheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                        Rs. {summaryStats.totalPaidAmount.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">{summaryStats.totalPaidCount} processed payments</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-primary/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Gross Salary</span>
-                        <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center">
-                            <HiOutlineBanknotes className="w-4 h-4 text-primary" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-foreground">
-                        Rs. {summaryStats.totalGrossSalary.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Before deductions</div>
-                </div>
-            </div>
-
-            {/* Tabs Row */}
-            <div className="border-b border-border">
-                <div className="flex items-center gap-1">
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab("pending")}
-                        className={`flex items-center gap-2 px-1 pb-3 pt-1 text-sm font-semibold border-b-2 transition-all cursor-pointer mr-3 ${activeTab === "pending"
-                                ? "border-primary text-primary"
-                                : "border-transparent text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        <HiOutlineClock className="size-4" />
-                        <span>Pending Salary</span>
-                        <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-bold ${activeTab === "pending"
-                                    ? "bg-primary text-primary-foreground"
-                                    : "bg-muted text-muted-foreground"
-                                }`}
-                        >
-                            {pendingEmployees.length}
-                        </span>
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab("paid")}
-                        className={`flex items-center gap-2 px-1 pb-3 pt-1 text-sm font-semibold border-b-2 transition-all cursor-pointer ${activeTab === "paid"
-                                ? "border-primary text-primary"
-                                : "border-transparent text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        <HiOutlineCheckCircle className="size-4" />
-                        <span>Paid Salary</span>
-                        <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-bold ${activeTab === "paid"
-                                    ? "bg-primary text-primary-foreground"
-                                    : "bg-muted text-muted-foreground"
-                                }`}
-                        >
-                            {paidPayments.length}
-                        </span>
-                    </button>
-                </div>
-            </div>
-
-            {/* Filter Row (Search, month/year steppers, apply, reset) */}
+            {/* Month filter */}
             {filterRow}
 
             {/* Tab Content: AG Grid Tables */}
             {activeTab === "pending" ? (
                 <AgGridTable
                     ref={pendingGridRef}
-                    title={`Pending Salaries — ${formatMonthLabel(activePaymentMonth)}`}
                     rowData={pendingEmployees}
                     columnDefs={pendingColumnDefs}
                     isLoading={isLoading}
-                    onRefresh={() => fetchPayrollData(activePaymentMonth)}
-                    enableSearch={false}
+                    enableSearch={true}
+                    searchPlaceholder="Search pending salaries by employee name, contact..."
                     enableExport={false}
                     height="calc(100vh - 360px)"
                     noRowsMessage={`No pending salary records found for ${formatMonthLabel(activePaymentMonth)}.`}
-                    toolbarActions={exportToolbarAction}
+                    toolbarActions={tableToolbarActions}
                 />
             ) : (
                 <AgGridTable
                     ref={paidGridRef}
-                    title={`Paid Salaries — ${formatMonthLabel(activePaymentMonth)}`}
                     rowData={paidPayments}
                     columnDefs={paidColumnDefs}
                     isLoading={isLoading}
-                    onRefresh={() => fetchPayrollData(activePaymentMonth)}
-                    enableSearch={false}
+                    enableSearch={true}
+                    searchPlaceholder="Search paid salaries by name, mode..."
                     enableExport={false}
                     height="calc(100vh - 360px)"
                     noRowsMessage={`No paid salary records found for ${formatMonthLabel(activePaymentMonth)}.`}
-                    toolbarActions={exportToolbarAction}
+                    toolbarActions={tableToolbarActions}
                 />
             )}
 

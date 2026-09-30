@@ -1,13 +1,11 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import {
-    HiOutlineCog6Tooth,
-    HiOutlinePlus,
     HiOutlineArrowPath,
+    HiOutlineArrowLeft,
     HiOutlineDocumentArrowDown,
     HiOutlinePencilSquare,
     HiOutlineCheck,
-    HiOutlineXMark,
     HiOutlineCube,
     HiOutlineSun,
     HiOutlineMoon,
@@ -19,7 +17,10 @@ import {
 import { CgSpinner } from "react-icons/cg";
 
 import AgGridTable from "@/components/reusables/AgGridTable";
+import DateFilter from "@/components/reusables/DateFilter";
+import FilterBar from "@/components/page/FilterBar";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
 import { Input } from "@/components/ui/input";
 import {
     Select,
@@ -28,9 +29,13 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import PageHeader from "@/components/page/PageHeader";
+import PageTabs from "@/components/page/PageTabs";
+import { FormHeader, FormSection, FormActions } from "@/components/form/FormLayout";
+import { FormLabel, FieldError } from "@/components/form/Field";
 
 import { useProduction } from "../productionContext";
-import { exportToExcel } from "@/utils/excelExport";
+import { exportToExcel, describeDateRange } from "@/utils/excelExport";
 import { errorFormatter } from "@/utils/errorFormatter";
 import { getLast30DaysRange, formatDateToISO } from "@/utils/dateUtils";
 
@@ -53,8 +58,8 @@ export const ProductionPage = () => {
 
     // Filter & Tab states
     const [activeTab, setActiveTab] = useState("details"); // "details" | "add"
-    const [startDate, setStartDate] = useState(defaultRange.startDate);
-    const [endDate, setEndDate] = useState(defaultRange.endDate);
+    const [dateRange, setDateRange] = useState(defaultRange);
+    const { startDate, endDate } = dateRange;
     const [isExporting, setIsExporting] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -306,62 +311,56 @@ export const ProductionPage = () => {
         }
     };
 
-    // Reset date range to last 30 days
-    const handleResetFilter = () => {
-        setStartDate(defaultRange.startDate);
-        setEndDate(defaultRange.endDate);
-        if (gridRef.current?.setQuickFilter) {
-            gridRef.current.setQuickFilter("");
-        }
-        fetchProductionData(defaultRange.startDate, defaultRange.endDate);
-        toast.info("Reset to default (Last 30 Days)");
+    // Apply / Reset in the date filter
+    const handleDateRangeChange = (range) => {
+        setDateRange(range);
+        fetchProductionData(range.startDate, range.endDate);
     };
 
     // Excel Export
     const handleExportExcel = async () => {
-        if (productions.length === 0) {
+        // Exactly what the table shows: date range + search, column filters and sort
+        const visibleProductions = gridRef.current?.getVisibleRows?.() ?? productions;
+        if (visibleProductions.length === 0) {
             toast.error("No production records to export");
             return;
         }
 
         setIsExporting(true);
         try {
-            const columns = [
-                { header: "#", key: "srNo", width: 6 },
-                { header: "Date", key: "date", width: 14 },
-                { header: "Product Name", key: "productName", width: 28 },
-                { header: "Shift", key: "shift", width: 12 },
-                { header: "Unit", key: "unit", width: 12 },
-                { header: "Produced Quantity", key: "quantity", width: 18 },
-                { header: "Produced Weight (Kg)", key: "weight", width: 20 },
-            ];
-
-            const rows = productions.map((p, index) => {
+            const rows = visibleProductions.map((p, index) => {
                 const pId = (p.productId?._id || p.productId)?.toString();
                 const matched = productMap.get(pId) || p.productId;
                 return {
                     srNo: index + 1,
-                    date: p.date ? new Date(p.date).toLocaleDateString("en-IN") : "-",
+                    date: p.date,
                     productName: matched?.name || p.productName || "Unknown Product",
-                    shift: p.shift || "DAY",
-                    unit: p.unit || "QTY",
-                    quantity: p.unit === "QTY" ? p.quantity ?? 0 : "-",
-                    weight: p.unit === "WEIGHT" ? p.weight ?? 0 : "-",
+                    shift: p.shift === "NIGHT" ? "Night" : "Day",
+                    quantity: p.unit === "QTY" ? Number(p.quantity ?? 0) : null,
+                    weight: p.unit === "WEIGHT" ? Number(p.weight ?? 0) : null,
                 };
             });
 
             await exportToExcel({
-                columns,
+                columns: [
+                    { header: "#", key: "srNo", type: "index" },
+                    { header: "Date", key: "date", type: "date" },
+                    { header: "Product Name", key: "productName" },
+                    { header: "Shift", key: "shift", tone: (value) => (value === "Night" ? "info" : "warning") },
+                    { header: "Produced (Pcs)", key: "quantity", type: "integer", total: true },
+                    { header: "Produced (Kg)", key: "weight", type: "number", total: true },
+                ],
                 data: rows,
                 sheetName: "Production Register",
-                fileName: `Swara_Production_${startDate}_to_${endDate}`,
-                title: `SWARA ENTERPRISES - PRODUCTION REGISTER (${startDate} to ${endDate})`,
+                fileName: `Production_Register_${startDate}_to_${endDate}`,
+                title: "Production Register",
+                filters: [
+                    { label: "Period", value: describeDateRange(startDate, endDate) },
+                    { label: "Search", value: gridRef.current?.getSearchText?.() },
+                ],
             });
 
-            toast.success("Excel Export Ready", {
-                description: `Downloaded Swara_Production_${startDate}_to_${endDate}.xlsx`,
-                style: { color: "#16a34a" },
-            });
+            toast.success("Excel Export Ready", { description: `${rows.length} production records exported.` });
         } catch (err) {
             console.error("Production export error:", err);
             toast.error("Export Failed", { description: "Unable to generate Excel file." });
@@ -528,183 +527,69 @@ export const ProductionPage = () => {
     );
 
     return (
-        <div className="w-full space-y-4 p-1 pb-10">
-            {/* Page Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-3">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-500 flex items-center justify-center shrink-0 shadow-2xs">
-                        <HiOutlineCog6Tooth className="w-5 h-5" />
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold text-foreground tracking-tight flex items-center gap-2 flex-wrap">
-                            <span>Production Register</span>
-                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-muted text-muted-foreground border border-border/60">
-                                {startDate === defaultRange.startDate && endDate === defaultRange.endDate
-                                    ? "Last 30 Days"
-                                    : `${startDate} to ${endDate}`}
-                            </span>
-                        </h1>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Track daily machine shift logs, finished goods production outputs, and inventory increments.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            {/* Top KPI Cards (Matching Payroll & Attendance style) */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-border transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Production Logs</span>
-                        <div className="w-7 h-7 rounded-lg bg-slate-500/10 flex items-center justify-center">
-                            <HiOutlineCalendar className="w-4 h-4 text-slate-500" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-foreground">{stats.totalEntries}</div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Entries in date range</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-blue-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Total Output (QTY)</span>
-                        <div className="w-7 h-7 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                            <HiOutlineTag className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-blue-600 dark:text-blue-400">
-                        {stats.totalQty.toLocaleString("en-IN")}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Total Pieces produced</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-purple-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Total Output (Weight)</span>
-                        <div className="w-7 h-7 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                            <HiOutlineScale className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-purple-600 dark:text-purple-400">
-                        {stats.totalWeight.toLocaleString("en-IN", { maximumFractionDigits: 2 })} Kg
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Kilograms manufactured</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-amber-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Shifts Breakdown</span>
-                        <div className="w-7 h-7 rounded-lg bg-amber-500/10 flex items-center justify-center">
-                            <HiOutlineClock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-foreground">
-                        {stats.dayShifts}D / {stats.nightShifts}N
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Day vs Night shift batches</div>
-                </div>
-            </div>
-
-            {/* Segmented Navigation Tabs */}
-            <div className="border-b border-border">
-                <div className="flex items-center gap-1">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            if (editingProduction) handleCancelEdit();
-                            setActiveTab("details");
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Production Register"
+                badge={
+                    startDate === defaultRange.startDate && endDate === defaultRange.endDate
+                        ? "Last 30 Days"
+                        : `${startDate} to ${endDate}`
+                }
+                description="Track daily machine shift logs, finished goods production outputs, and inventory increments."
+                tabs={
+                    <PageTabs
+                        value={activeTab}
+                        onChange={(tab) => {
+                            if (tab === "details" && editingProduction) handleCancelEdit();
+                            setActiveTab(tab);
                         }}
-                        className={`flex items-center gap-2 px-1 pb-3 pt-1 text-sm font-semibold border-b-2 transition-all cursor-pointer mr-3 ${activeTab === "details"
-                            ? "border-primary text-primary"
-                            : "border-transparent text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        <HiOutlineCalendar className="size-4" />
-                        <span>Production Logs</span>
-                        <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-bold ${activeTab === "details"
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-muted text-muted-foreground"
-                                }`}
-                        >
-                            {productions.length}
-                        </span>
-                    </button>
+                        items={[
+                            { value: "details", label: "Production Logs", count: productions.length },
+                            editingProduction
+                                ? { value: "add", label: "Edit Production", status: "Editing" }
+                                : { value: "add", label: "Add Production" },
+                        ]}
+                    />
+                }
+            />
 
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab("add")}
-                        className={`flex items-center gap-2 px-1 pb-3 pt-1 text-sm font-semibold border-b-2 transition-all cursor-pointer ${activeTab === "add"
-                            ? "border-primary text-primary"
-                            : "border-transparent text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        {editingProduction ? (
-                            <>
-                                <HiOutlinePencilSquare className="size-4" />
-                                <span>Edit Production</span>
-                                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                                    Editing
-                                </span>
-                            </>
-                        ) : (
-                            <>
-                                <HiOutlinePlus className="size-4" />
-                                <span>Add Production</span>
-                            </>
-                        )}
-                    </button>
-                </div>
-            </div>
+            <StatGrid>
+                <StatCard
+                    label="Production Logs"
+                    value={stats.totalEntries}
+                    caption="Entries in date range"
+                    icon={HiOutlineCalendar}
+                    tone="neutral"
+                />
+                <StatCard
+                    label="Total Output (Pcs)"
+                    value={stats.totalQty.toLocaleString("en-IN")}
+                    caption="Pieces produced"
+                    icon={HiOutlineTag}
+                    tone="info"
+                />
+                <StatCard
+                    label="Total Output (Kg)"
+                    value={`${stats.totalWeight.toLocaleString("en-IN", { maximumFractionDigits: 2 })} Kg`}
+                    caption="Kilograms manufactured"
+                    icon={HiOutlineScale}
+                    tone="purple"
+                />
+                <StatCard
+                    label="Shifts"
+                    value={`${stats.dayShifts} Day / ${stats.nightShifts} Night`}
+                    caption="Batches by shift"
+                    icon={HiOutlineClock}
+                    tone="warning"
+                />
+            </StatGrid>
 
             {/* Tab 1: Production Details & Table */}
             {activeTab === "details" && (
                 <div className="space-y-3">
-                    {/* Filter Bar (Date Range controls) */}
-                    <div className="flex flex-wrap items-center gap-2.5 px-0 py-1">
-                        {/* Date Range Inputs */}
-                        <div className="flex items-center gap-1.5 bg-card border border-border/80 rounded-lg p-1 shadow-2xs">
-                            <span className="text-[11px] font-semibold text-muted-foreground pl-1.5">From:</span>
-                            <Input
-                                type="date"
-                                value={startDate}
-                                onChange={(e) => setStartDate(e.target.value)}
-                                className="h-7 text-xs w-[130px] border-none bg-transparent shadow-none cursor-pointer"
-                            />
-                            <span className="text-[11px] font-semibold text-muted-foreground">To:</span>
-                            <Input
-                                type="date"
-                                value={endDate}
-                                onChange={(e) => setEndDate(e.target.value)}
-                                className="h-7 text-xs w-[130px] border-none bg-transparent shadow-none cursor-pointer"
-                            />
-                        </div>
-
-                        {/* Apply / Refresh */}
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => fetchProductionData(startDate, endDate)}
-                            disabled={isProductionsLoading}
-                            className="h-9 px-3 text-xs font-semibold gap-1.5 cursor-pointer shadow-2xs"
-                        >
-                            <HiOutlineArrowPath className={`w-3.5 h-3.5 ${isProductionsLoading ? "animate-spin" : ""}`} />
-                            <span>Apply</span>
-                        </Button>
-
-                        {/* Reset */}
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={handleResetFilter}
-                            disabled={isProductionsLoading}
-                            className="h-9 px-3 text-xs font-semibold gap-1.5 cursor-pointer shadow-2xs"
-                            title="Reset to Last 30 Days"
-                        >
-                            <span>Reset</span>
-                        </Button>
-                    </div>
+                    <FilterBar>
+                        <DateFilter className="contents" value={dateRange} onChange={handleDateRangeChange} />
+                    </FilterBar>
 
                     {/* AG Grid Table with Responsive Toolbar */}
                     <AgGridTable
@@ -752,28 +637,6 @@ export const ProductionPage = () => {
                                     </Button>
                                 </div>
 
-                                {/* Row 2 on mobile: Add Production takes full width */}
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    onClick={() => {
-                                        setEditingProduction(null);
-                                        setFormData({
-                                            date: todayStr,
-                                            productId: "",
-                                            shift: "DAY",
-                                            unit: "QTY",
-                                            quantity: "",
-                                            weight: "",
-                                        });
-                                        setFormErrors({});
-                                        setActiveTab("add");
-                                    }}
-                                    className="h-9 px-4 gap-1.5 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
-                                >
-                                    <HiOutlinePlus className="w-4 h-4" />
-                                    <span>Add Production</span>
-                                </Button>
                             </div>
                         }
                     />
@@ -782,47 +645,25 @@ export const ProductionPage = () => {
 
             {/* Tab 2: Add or Edit Production Form */}
             {activeTab === "add" && (
-                <div className="max-w-2xl mx-auto rounded-xl border border-border/80 bg-card p-5 sm:p-6 shadow-xs space-y-6">
-                    <div className="flex items-center justify-between border-b border-border/70 pb-3">
-                        <div className="flex items-center gap-3">
-                            <div className="size-9 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
-                                {editingProduction ? (
-                                    <HiOutlinePencilSquare className="size-5" />
-                                ) : (
-                                    <HiOutlinePlus className="size-5" />
-                                )}
-                            </div>
-                            <div>
-                                <h2 className="text-base font-bold text-foreground">
-                                    {editingProduction ? "Edit Production Record" : "Record Production Output"}
-                                </h2>
-                                <p className="text-xs text-muted-foreground">
-                                    Log finished items manufactured during day or night shifts. Stock will be automatically updated in store.
-                                </p>
-                            </div>
-                        </div>
-
-                        {editingProduction && (
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={handleCancelEdit}
-                                className="h-8 px-2.5 text-xs cursor-pointer gap-1"
-                            >
-                                <HiOutlineXMark className="w-3.5 h-3.5" />
-                                <span>Cancel Edit</span>
+                <form onSubmit={handleFormSubmit} className="space-y-4 pb-8">
+                    <FormHeader
+                        title={editingProduction ? "Edit Production Record" : "Record Production Output"}
+                        description="Log finished items manufactured during day or night shifts. Stock is updated in the store automatically."
+                        actions={
+                            <Button type="button" variant="outline" size="sm" onClick={handleCancelEdit} className="cursor-pointer">
+                                <HiOutlineArrowLeft className="size-3.5" />
+                                <span>Cancel & Back</span>
                             </Button>
-                        )}
-                    </div>
+                        }
+                    />
 
-                    <form onSubmit={handleFormSubmit} className="space-y-4">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            {/* Date Picker */}
+                    <FormSection title="Production Details">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            {/* Date */}
                             <div>
-                                <label htmlFor="prodDate" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                    Production Date <span className="text-red-500">*</span>
-                                </label>
+                                <FormLabel htmlFor="prodDate" required>
+                                    Production Date
+                                </FormLabel>
                                 <Input
                                     id="prodDate"
                                     type="date"
@@ -833,18 +674,14 @@ export const ProductionPage = () => {
                                         setFormData((prev) => ({ ...prev, date: e.target.value }));
                                         if (formErrors.date) setFormErrors((prev) => ({ ...prev, date: undefined }));
                                     }}
-                                    className={`h-10 text-xs ${formErrors.date ? "border-red-500" : ""}`}
+                                    aria-invalid={Boolean(formErrors.date)}
                                 />
-                                {formErrors.date && (
-                                    <p className="mt-1 text-xs text-red-500 font-medium">{formErrors.date}</p>
-                                )}
+                                <FieldError>{formErrors.date}</FieldError>
                             </div>
 
-                            {/* Shift Selector */}
+                            {/* Shift */}
                             <div>
-                                <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                    Production Shift <span className="text-red-500">*</span>
-                                </label>
+                                <FormLabel required>Production Shift</FormLabel>
                                 <Select
                                     value={formData.shift}
                                     onValueChange={(val) => {
@@ -852,209 +689,175 @@ export const ProductionPage = () => {
                                         if (formErrors.shift) setFormErrors((prev) => ({ ...prev, shift: undefined }));
                                     }}
                                 >
-                                    <SelectTrigger className="w-full h-10 text-xs">
-                                        <SelectValue placeholder="Select Shift" />
+                                    <SelectTrigger className="w-full">
+                                        <SelectValue placeholder="Select shift" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="DAY" className="text-xs">
-                                            <div className="flex items-center gap-2">
-                                                <HiOutlineSun className="w-4 h-4 text-amber-500" />
-                                                <span className="font-semibold text-amber-600 dark:text-amber-400">
-                                                    DAY Shift
-                                                </span>
-                                                <span className="text-muted-foreground text-[11px]">(Morning / Daytime)</span>
-                                            </div>
+                                        <SelectItem value="DAY">
+                                            <span className="flex items-center gap-2">
+                                                <HiOutlineSun className="size-4 text-amber-500" />
+                                                <span>Day shift</span>
+                                                <span className="text-xs text-muted-foreground">Morning / daytime</span>
+                                            </span>
                                         </SelectItem>
-                                        <SelectItem value="NIGHT" className="text-xs">
-                                            <div className="flex items-center gap-2">
-                                                <HiOutlineMoon className="w-4 h-4 text-indigo-500" />
-                                                <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-                                                    NIGHT Shift
-                                                </span>
-                                                <span className="text-muted-foreground text-[11px]">(Overnight production)</span>
-                                            </div>
+                                        <SelectItem value="NIGHT">
+                                            <span className="flex items-center gap-2">
+                                                <HiOutlineMoon className="size-4 text-indigo-500" />
+                                                <span>Night shift</span>
+                                                <span className="text-xs text-muted-foreground">Overnight</span>
+                                            </span>
                                         </SelectItem>
                                     </SelectContent>
                                 </Select>
+                                <FieldError>{formErrors.shift}</FieldError>
+                            </div>
+
+                            {/* Product */}
+                            <div className="sm:col-span-2 lg:col-span-1">
+                                <FormLabel required>Product Produced</FormLabel>
+                                <Select value={formData.productId} onValueChange={handleProductSelect}>
+                                    <SelectTrigger className="w-full" aria-invalid={Boolean(formErrors.productId)}>
+                                        <SelectValue placeholder="Choose product from catalog..." />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {productOptions.length === 0 ? (
+                                            <div className="p-3 text-center text-[13px] text-muted-foreground">
+                                                No products found. Please add products first.
+                                            </div>
+                                        ) : (
+                                            productOptions.map((p) => {
+                                                const id = (p._id || p.id)?.toString();
+                                                return (
+                                                    <SelectItem key={id} value={id} textValue={p.name}>
+                                                        <span className="flex w-full items-center justify-between gap-4">
+                                                            <span className="font-medium text-foreground">
+                                                                {p.name}
+                                                                {!p.isActive && (
+                                                                    <span className="ml-1.5 text-xs font-normal text-muted-foreground">(Inactive)</span>
+                                                                )}
+                                                            </span>
+                                                            <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                                                                {p.unit === "QTY" ? "Pcs" : "Kg"}
+                                                            </span>
+                                                        </span>
+                                                    </SelectItem>
+                                                );
+                                            })
+                                        )}
+                                    </SelectContent>
+                                </Select>
+                                <FieldError>{formErrors.productId}</FieldError>
                             </div>
                         </div>
+                    </FormSection>
 
-                        {/* Product Selector */}
-                        <div>
-                            <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                Product Produced <span className="text-red-500">*</span>
-                            </label>
-                            <Select value={formData.productId} onValueChange={handleProductSelect}>
-                                <SelectTrigger className={`w-full h-10 text-xs ${formErrors.productId ? "border-red-500" : ""}`}>
-                                    <SelectValue placeholder="Choose product from catalog..." />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {productOptions.length === 0 ? (
-                                        <div className="p-3 text-center text-xs text-muted-foreground">
-                                            No products found. Please add products first.
-                                        </div>
-                                    ) : (
-                                        productOptions.map((p) => {
-                                            const id = (p._id || p.id)?.toString();
-                                            return (
-                                                <SelectItem key={id} value={id} textValue={p.name} className="text-xs">
-                                                    <div className="flex items-center justify-between w-full gap-4">
-                                                        <span className="font-semibold text-foreground">
-                                                            {p.name}
-                                                            {!p.isActive && (
-                                                                <span className="ml-1.5 text-[10px] text-muted-foreground font-normal">
-                                                                    (Inactive)
-                                                                </span>
-                                                            )}
-                                                        </span>
-                                                        <span
-                                                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${p.unit === "QTY"
-                                                                ? "bg-blue-500/10 text-blue-600"
-                                                                : "bg-purple-500/10 text-purple-600"
-                                                                }`}
-                                                        >
-                                                            {p.unit}
-                                                        </span>
-                                                    </div>
-                                                </SelectItem>
-                                            );
-                                        })
-                                    )}
-                                </SelectContent>
-                            </Select>
-                            {formErrors.productId && (
-                                <p className="mt-1 text-xs text-red-500 font-medium">{formErrors.productId}</p>
+                    <FormSection title="Output" description="The unit follows the selected product.">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            {/* Unit (read-only) */}
+                            <div>
+                                <FormLabel className="text-muted-foreground">Measurement Unit</FormLabel>
+                                <div className="flex h-10 items-center rounded-lg border border-input bg-muted/40 px-3 text-sm font-medium text-foreground">
+                                    {formData.unit === "QTY" ? "Quantity (Pieces)" : "Weight (Kilograms)"}
+                                </div>
+                            </div>
+
+                            {/* Quantity or weight */}
+                            {formData.unit === "QTY" ? (
+                                <div>
+                                    <FormLabel htmlFor="prodQty" required>
+                                        Manufactured Quantity (Pcs)
+                                    </FormLabel>
+                                    <Input
+                                        id="prodQty"
+                                        type="text"
+                                        inputMode="numeric"
+                                        placeholder="e.g. 500"
+                                        value={formData.quantity}
+                                        onChange={(e) => {
+                                            setFormData((prev) => ({ ...prev, quantity: e.target.value }));
+                                            if (formErrors.quantity) setFormErrors((prev) => ({ ...prev, quantity: undefined }));
+                                        }}
+                                        aria-invalid={Boolean(formErrors.quantity)}
+                                    />
+                                    <FieldError>{formErrors.quantity}</FieldError>
+                                </div>
+                            ) : (
+                                <div>
+                                    <FormLabel htmlFor="prodWeight" required>
+                                        Manufactured Weight (Kg)
+                                    </FormLabel>
+                                    <Input
+                                        id="prodWeight"
+                                        type="text"
+                                        inputMode="decimal"
+                                        placeholder="e.g. 250.75"
+                                        value={formData.weight}
+                                        onChange={(e) => {
+                                            setFormData((prev) => ({ ...prev, weight: e.target.value }));
+                                            if (formErrors.weight) setFormErrors((prev) => ({ ...prev, weight: undefined }));
+                                        }}
+                                        aria-invalid={Boolean(formErrors.weight)}
+                                    />
+                                    <FieldError>{formErrors.weight}</FieldError>
+                                </div>
                             )}
                         </div>
 
-                        {/* Output Field: Quantity or Weight dynamically shown based on product unit */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            {/* Measurement Unit Display */}
-                            <div>
-                                <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
-                                    Measurement Unit
-                                </label>
-                                <div className="h-10 px-3 rounded-lg border border-border/80 bg-muted/30 flex items-center justify-between text-xs font-bold text-foreground">
-                                    <span>{formData.unit === "QTY" ? "QTY (Pieces / Count)" : "WEIGHT (Kilograms)"}</span>
-                                    <span
-                                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${formData.unit === "QTY"
-                                            ? "bg-blue-500/10 text-blue-600"
-                                            : "bg-purple-500/10 text-purple-600"
-                                            }`}
-                                    >
-                                        Locked to Product
-                                    </span>
-                                </div>
-                            </div>
-
-                            {/* Quantity or Weight input */}
-                            <div>
-                                {formData.unit === "QTY" ? (
-                                    <>
-                                        <label htmlFor="prodQty" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                            Manufactured Quantity (Pcs) <span className="text-red-500">*</span>
-                                        </label>
-                                        <Input
-                                            id="prodQty"
-                                            type="text"
-                                            placeholder="e.g. 500"
-                                            value={formData.quantity}
-                                            onChange={(e) => {
-                                                setFormData((prev) => ({ ...prev, quantity: e.target.value }));
-                                                if (formErrors.quantity) setFormErrors((prev) => ({ ...prev, quantity: undefined }));
-                                            }}
-                                            className={`h-10 text-xs font-semibold ${formErrors.quantity ? "border-red-500" : ""}`}
-                                        />
-                                        {formErrors.quantity && (
-                                            <p className="mt-1 text-xs text-red-500 font-medium">{formErrors.quantity}</p>
-                                        )}
-                                    </>
-                                ) : (
-                                    <>
-                                        <label htmlFor="prodWeight" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                            Manufactured Weight (Kg) <span className="text-red-500">*</span>
-                                        </label>
-                                        <Input
-                                            id="prodWeight"
-                                            type="text"
-                                            placeholder="e.g. 250.75"
-                                            value={formData.weight}
-                                            onChange={(e) => {
-                                                setFormData((prev) => ({ ...prev, weight: e.target.value }));
-                                                if (formErrors.weight) setFormErrors((prev) => ({ ...prev, weight: undefined }));
-                                            }}
-                                            className={`h-10 text-xs font-semibold ${formErrors.weight ? "border-red-500" : ""}`}
-                                        />
-                                        {formErrors.weight && (
-                                            <p className="mt-1 text-xs text-red-500 font-medium">{formErrors.weight}</p>
-                                        )}
-                                    </>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Live Inventory Impact Note */}
+                        {/* Stock impact */}
                         {formData.productId && (
-                            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs flex items-center justify-between">
-                                <div>
-                                    <span className="font-bold text-emerald-800 dark:text-emerald-300 block">
-                                        Inventory Auto-Sync
-                                    </span>
-                                    <span className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80">
-                                        Saving this log will instantly credit{" "}
-                                        <strong>
-                                            {formData.unit === "QTY"
-                                                ? `${formData.quantity || 0} Pcs`
-                                                : `${formData.weight || 0} Kg`}
-                                        </strong>{" "}
-                                        to active warehouse stock.
-                                    </span>
-                                </div>
+                            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-3 text-[13px]">
+                                <span className="block font-semibold text-emerald-800 dark:text-emerald-300">Stock update</span>
+                                <span className="text-emerald-700 dark:text-emerald-400">
+                                    Saving adds{" "}
+                                    <strong>
+                                        {formData.unit === "QTY" ? `${formData.quantity || 0} Pcs` : `${formData.weight || 0} Kg`}
+                                    </strong>{" "}
+                                    to store stock.
+                                </span>
                             </div>
                         )}
+                    </FormSection>
 
-                        {/* Form Action Buttons */}
-                        <div className="flex items-center justify-end gap-3 pt-3 border-t border-border/70">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => {
-                                    setFormData({
-                                        date: todayStr,
-                                        productId: "",
-                                        shift: "DAY",
-                                        unit: "QTY",
-                                        quantity: "",
-                                        weight: "",
-                                    });
-                                    setFormErrors({});
-                                    if (editingProduction) handleCancelEdit();
-                                }}
-                                className="h-9 px-4 text-xs font-semibold cursor-pointer"
-                            >
-                                Reset
-                            </Button>
-
-                            <Button
-                                type="submit"
-                                disabled={isSubmitting}
-                                className="h-9 px-5 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 disabled:opacity-60 gap-1.5"
-                            >
-                                {isSubmitting ? (
-                                    <>
-                                        <CgSpinner className="size-4 animate-spin" />
-                                        <span>{editingProduction ? "Updating..." : "Saving..."}</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <HiOutlineCheck className="size-4" />
-                                        <span>{editingProduction ? "Update Record" : "Save Record"}</span>
-                                    </>
-                                )}
-                            </Button>
-                        </div>
-                    </form>
-                </div>
+                    <FormActions className="rounded-xl border border-border bg-card px-5 py-3.5 shadow-2xs sm:px-6">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                // Editing: back to the saved values. New entry: clear the form.
+                                if (editingProduction) {
+                                    handleStartEdit(editingProduction);
+                                    return;
+                                }
+                                setFormData({
+                                    date: todayStr,
+                                    productId: "",
+                                    shift: "DAY",
+                                    unit: "QTY",
+                                    quantity: "",
+                                    weight: "",
+                                });
+                                setFormErrors({});
+                            }}
+                            className="cursor-pointer px-4"
+                        >
+                            <HiOutlineArrowPath className="size-4" />
+                            <span>Reset</span>
+                        </Button>
+                        <Button type="submit" disabled={isSubmitting} className="cursor-pointer px-4">
+                            {isSubmitting ? (
+                                <>
+                                    <CgSpinner className="size-4 animate-spin" />
+                                    <span>{editingProduction ? "Updating..." : "Saving..."}</span>
+                                </>
+                            ) : (
+                                <>
+                                    <HiOutlineCheck className="size-4" />
+                                    <span>{editingProduction ? "Update Record" : "Save Record"}</span>
+                                </>
+                            )}
+                        </Button>
+                    </FormActions>
+                </form>
             )}
         </div>
     );

@@ -1,8 +1,7 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
-    HiOutlineArrowDownCircle,
     HiOutlineCurrencyRupee,
     HiOutlineUserGroup,
     HiOutlineBuildingOffice2,
@@ -18,9 +17,21 @@ import { CgSpinner } from "react-icons/cg";
 
 import AgGridTable from "@/components/reusables/AgGridTable";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
+import { formatINR } from "@/utils/format";
+import PageHeader from "@/components/page/PageHeader";
 import { useAccount } from "../accountContext";
 import { useCustomer } from "@/features/customer/customerContext";
 import { exportToExcel } from "@/utils/excelExport";
+import { formatDateToISO } from "@/utils/dateUtils";
+
+// Dues filter buttons, as labelled on the page
+const DUES_FILTER_LABELS = {
+    all_dues: "All pending dues",
+    farmers_due: "Farmers with dues",
+    parties_due: "Parties with dues",
+    all_customers: "All customers",
+};
 
 export const Receivable = () => {
     const navigate = useNavigate();
@@ -29,6 +40,7 @@ export const Receivable = () => {
 
     const [typeFilter, setTypeFilter] = useState("all_dues"); // "all_dues" | "farmers_due" | "parties_due" | "all_customers"
     const [isExporting, setIsExporting] = useState(false);
+    const gridRef = useRef(null);
 
     // Refresh all data
     const handleRefresh = useCallback(async () => {
@@ -97,38 +109,66 @@ export const Receivable = () => {
         return customers.filter((c) => Number(c.receivableAmount || 0) > 0);
     }, [customers, typeFilter]);
 
-    // Export Receivables to Excel
+    // Export Receivables to Excel — exactly what the table shows (dues filter + search, column filters, sort)
     const handleExportExcel = useCallback(async () => {
-        if (!rowData || rowData.length === 0) {
+        const visibleRows = gridRef.current?.getVisibleRows?.() ?? rowData;
+        if (!visibleRows || visibleRows.length === 0) {
             toast.error("No receivable records to export");
             return;
         }
 
         setIsExporting(true);
         try {
-            const exportData = rowData.map((c, idx) => {
+            const exportData = visibleRows.map((c, idx) => {
                 const isFarmer = c.customerType === "Farmer";
                 return {
-                    "Sr. No": idx + 1,
-                    "Customer Type": c.customerType,
-                    Name: isFarmer ? c.farmerName : c.companyName,
-                    "Owner / Contact Person": isFarmer ? "-" : c.ownerName || "-",
-                    "Contact Number": c.contact,
-                    "Receivable Due (INR)": Number(c.receivableAmount || 0).toFixed(2),
-                    GSTIN: c.gstin || "-",
-                    Address: c.address || "-",
-                    Status: c.isActive ? "Active" : "Inactive",
+                    sr: idx + 1,
+                    customerType: c.customerType,
+                    name: isFarmer ? c.farmerName : c.companyName,
+                    owner: isFarmer ? "" : c.ownerName || "",
+                    contact: c.contact,
+                    due: Number(c.receivableAmount || 0),
+                    gstin: c.gstin || "",
+                    address: c.address || "",
+                    status: c.isActive ? "Active" : "Inactive",
                 };
             });
 
-            await exportToExcel(exportData, `Receivables_Statement_${new Date().toISOString().split("T")[0]}`);
+            await exportToExcel({
+                data: exportData,
+                columns: [
+                    { header: "#", key: "sr", type: "index" },
+                    { header: "Customer Type", key: "customerType" },
+                    { header: "Name", key: "name" },
+                    { header: "Owner / Contact Person", key: "owner" },
+                    { header: "Contact Number", key: "contact" },
+                    {
+                        header: "Receivable Due (₹)",
+                        key: "due",
+                        type: "currency",
+                        total: true,
+                        tone: (value) => (Number(value) > 0 ? "warning" : undefined),
+                    },
+                    { header: "GSTIN", key: "gstin" },
+                    { header: "Address", key: "address", width: 36 },
+                    { header: "Status", key: "status", tone: (value) => (value === "Active" ? "success" : "neutral") },
+                ],
+                fileName: `Receivables_Statement_${formatDateToISO(new Date())}`,
+                sheetName: "Receivables",
+                title: "Receivables Statement",
+                filters: [
+                    { label: "Showing", value: DUES_FILTER_LABELS[typeFilter] },
+                    { label: "As of", value: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) },
+                    { label: "Search", value: gridRef.current?.getSearchText?.() },
+                ],
+            });
             toast.success("Receivables exported successfully");
         } catch (err) {
             toast.error("Export failed", { description: err.message });
         } finally {
             setIsExporting(false);
         }
-    }, [rowData]);
+    }, [rowData, typeFilter]);
 
     // Handle Quick Payment Collection -> Redirect to Transaction page with customer prefilled
     const handleCollectPayment = (customer) => {
@@ -309,136 +349,59 @@ export const Receivable = () => {
     const isLoading = isAccountLoading || isCustomersLoading;
 
     return (
-        <div className="w-full space-y-4">
-            {/* Page Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border/80 rounded-2xl p-4 sm:p-5 shadow-xs">
-                <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                        <div className="size-9 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                            <HiOutlineArrowDownCircle className="size-5" />
-                        </div>
-                        <div>
-                            <h1 className="text-xl font-bold text-foreground tracking-tight">Receivables</h1>
-                            <p className="text-xs text-muted-foreground">
-                                Track outstanding customer dues, receivables from farmers & parties, and collect payments.
-                            </p>
-                        </div>
-                    </div>
-                </div>
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Receivables"
+                description="Track outstanding customer dues, receivables from farmers & parties, and collect payments."
+                actions={
+                    <>
+                        <Button type="button" variant="outline" onClick={handleRefresh} disabled={isLoading} className="cursor-pointer">
+                            <HiOutlineArrowPath className={isLoading ? "animate-spin" : ""} />
+                            <span>Refresh</span>
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={() => navigate("/accounts/transactions?tab=add&type=Credit")}
+                            className="cursor-pointer"
+                        >
+                            <HiOutlinePlus />
+                            <span>Record Received Payment</span>
+                        </Button>
+                    </>
+                }
+            />
 
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleRefresh}
-                        disabled={isLoading}
-                        className="h-9 px-3 gap-1.5 text-xs font-semibold cursor-pointer rounded-lg border-border/80 shadow-xs"
-                    >
-                        <HiOutlineArrowPath className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
-                        <span>Refresh</span>
-                    </Button>
-
-                    <Button
-                        type="button"
-                        onClick={() => navigate("/accounts/transactions?tab=add&type=Credit")}
-                        className="h-9 px-3.5 gap-1.5 text-xs font-semibold cursor-pointer rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
-                    >
-                        <HiOutlinePlus className="w-4 h-4" />
-                        <span>Record Received Payment</span>
-                    </Button>
-                </div>
-            </div>
-
-            {/* RECEIVABLE KPI METRIC CARDS */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 lg:gap-4">
-                {/* 1. Total Receivable */}
-                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex items-center justify-between group hover:border-amber-500/40 transition-colors">
-                    <div className="space-y-1 min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Total Receivable
-                        </p>
-                        <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 tracking-tight truncate">
-                            ₹{stats.totalReceivable.toLocaleString("en-IN", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                            })}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                            Across {stats.totalDebtors} customer accounts
-                        </p>
-                    </div>
-                    <div className="size-11 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                        <HiOutlineCurrencyRupee className="size-6" />
-                    </div>
-                </div>
-
-                {/* 2. Farmer Receivables */}
-                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex items-center justify-between group hover:border-emerald-500/40 transition-colors">
-                    <div className="space-y-1 min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Farmer Dues
-                        </p>
-                        <p className="text-xl font-bold text-foreground tracking-tight truncate">
-                            ₹{stats.farmerReceivable.toLocaleString("en-IN", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                            })}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                            {stats.farmersCount} Farmers with pending dues
-                        </p>
-                    </div>
-                    <div className="size-11 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                        <HiOutlineUser className="size-5" />
-                    </div>
-                </div>
-
-                {/* 3. Party Receivables */}
-                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex items-center justify-between group hover:border-blue-500/40 transition-colors">
-                    <div className="space-y-1 min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Party (B2B) Dues
-                        </p>
-                        <p className="text-xl font-bold text-foreground tracking-tight truncate">
-                            ₹{stats.partyReceivable.toLocaleString("en-IN", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                            })}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                            {stats.partiesCount} Commercial clients
-                        </p>
-                    </div>
-                    <div className="size-11 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                        <HiOutlineBuildingOffice2 className="size-5" />
-                    </div>
-                </div>
-
-                {/* 4. Top Debtor */}
-                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex items-center justify-between group hover:border-indigo-500/40 transition-colors">
-                    <div className="space-y-1 min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Highest Debtor
-                        </p>
-                        <p className="text-sm font-bold text-foreground truncate">
-                            {stats.maxDebtor
-                                ? stats.maxDebtor.customerType === "Farmer"
-                                    ? stats.maxDebtor.farmerName
-                                    : stats.maxDebtor.companyName
-                                : "None"}
-                        </p>
-                        <p className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400 truncate">
-                            {stats.maxDebtor
-                                ? `₹${Number(stats.maxDebtor.receivableAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
-                                : "₹0.00"}
-                        </p>
-                    </div>
-                    <div className="size-11 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                        <HiOutlineUserGroup className="size-5" />
-                    </div>
-                </div>
-            </div>
+            <StatGrid>
+                <StatCard
+                    label="Total Receivable"
+                    value={formatINR(stats.totalReceivable)}
+                    caption={`Across ${stats.totalDebtors} customer accounts`}
+                    icon={HiOutlineCurrencyRupee}
+                    tone="warning"
+                    highlight
+                />
+                <StatCard
+                    label="Farmer Dues"
+                    value={formatINR(stats.farmerReceivable)}
+                    caption={`${stats.farmersCount} farmers with pending dues`}
+                    icon={HiOutlineUser}
+                    tone="info"
+                />
+                <StatCard
+                    label="Party (B2B) Dues"
+                    value={formatINR(stats.partyReceivable)}
+                    caption={`${stats.partiesCount} commercial clients`}
+                    icon={HiOutlineBuildingOffice2}
+                    tone="purple"
+                />
+                <StatCard
+                    label="Highest Debtor"
+                    value={stats.maxDebtor ? (stats.maxDebtor.customerType === "Farmer" ? stats.maxDebtor.farmerName : stats.maxDebtor.companyName) : "None"}
+                    caption={formatINR(stats.maxDebtor?.receivableAmount)}
+                    icon={HiOutlineUserGroup}
+                    tone="neutral"
+                />
+            </StatGrid>
 
             {/* Filter Selector & Table */}
             <div className="space-y-3">
@@ -490,6 +453,7 @@ export const Receivable = () => {
 
                 {/* AG Grid Table for Receivables */}
                 <AgGridTable
+                    ref={gridRef}
                     rowData={rowData}
                     columnDefs={columnDefs}
                     isLoading={isLoading}

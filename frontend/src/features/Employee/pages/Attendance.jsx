@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import {
-    HiOutlineCalendar,
     HiOutlineArrowPath,
     HiOutlineDocumentArrowDown,
     HiOutlinePlus,
@@ -18,6 +17,10 @@ import { CgSpinner } from "react-icons/cg";
 import AgGridTable from "@/components/reusables/AgGridTable";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
+import { Input } from "@/components/ui/input";
+import PageHeader from "@/components/page/PageHeader";
+import { FormLabel } from "@/components/form/Field";
 import { attendanceService } from "../attendance.service";
 import { useEmployee } from "../employeeContext";
 import { exportToExcel } from "@/utils/excelExport";
@@ -473,7 +476,9 @@ const AttendancePage = () => {
 
     // Export Monthly Attendance Sheet to Excel
     const handleExportMonthlyExcel = async () => {
-        if (attendanceData.length === 0) {
+        // Exactly what the table shows: search, column filters and sort
+        const visibleAttendance = gridRef.current?.getVisibleRows?.() ?? attendanceData;
+        if (visibleAttendance.length === 0) {
             toast.error("No attendance records to export");
             return;
         }
@@ -482,28 +487,31 @@ const AttendancePage = () => {
         try {
             const monthName = MONTHS[currentMonth];
             const fileName = `Attendance_${monthName}_${currentYear}`;
+            const dayTone = (value) =>
+                value === "FD" ? "success" : value === "HD" ? "warning" : value === "A" ? "danger" : undefined;
 
             const columns = [
-                { header: "#", key: "srNo", width: 6 },
-                { header: "Employee Name", key: "name", width: 25 },
+                { header: "#", key: "srNo", type: "index" },
+                { header: "Employee Name", key: "name" },
             ];
 
             monthDays.forEach((d) => {
                 columns.push({
-                    header: `${d.day} (${d.dayName})`,
+                    header: `${d.day} ${String(d.dayName).slice(0, 2)}`,
                     key: `day_${d.day}`,
-                    width: 9,
+                    width: 6,
+                    tone: dayTone,
                 });
             });
 
             columns.push(
-                { header: "Full Days", key: "fullDay", width: 12 },
-                { header: "Half Days", key: "halfDays", width: 12 },
-                { header: "Absent", key: "absent", width: 10 },
-                { header: "Total Present", key: "totalPresent", width: 14 }
+                { header: "Full Days", key: "fullDay", type: "integer", total: true },
+                { header: "Half Days", key: "halfDays", type: "integer", total: true },
+                { header: "Absent", key: "absent", type: "integer", total: true },
+                { header: "Days Present", key: "totalPresent", type: "number", total: true }
             );
 
-            const rows = attendanceData.map((emp, index) => {
+            const rows = visibleAttendance.map((emp, index) => {
                 const row = {
                     srNo: index + 1,
                     name: emp.name || "-",
@@ -514,8 +522,8 @@ const AttendancePage = () => {
                 };
 
                 monthDays.forEach((d, idx) => {
-                    const status = emp.attendance?.[idx] || "-";
-                    row[`day_${d.day}`] = status === "FD" ? "Full Day" : status === "HD" ? "Half Day" : status === "A" ? "Absent" : "-";
+                    const status = emp.attendance?.[idx];
+                    row[`day_${d.day}`] = ["FD", "HD", "A"].includes(status) ? status : "";
                 });
 
                 return row;
@@ -526,6 +534,12 @@ const AttendancePage = () => {
                 data: rows,
                 sheetName: `${monthName} ${currentYear}`,
                 fileName,
+                title: `Attendance Register — ${monthName} ${currentYear}`,
+                filters: [
+                    { label: "Month", value: `${monthName} ${currentYear}` },
+                    { label: "Legend", value: "FD = Full day, HD = Half day, A = Absent" },
+                    { label: "Search", value: gridRef.current?.getSearchText?.() },
+                ],
             });
 
             toast.success("Excel Export Ready", {
@@ -543,28 +557,13 @@ const AttendancePage = () => {
     };
 
     return (
-        <div className="w-full space-y-4 p-1">
-            {/* Row 1: Page Heading & Month Navigation */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/70 pb-3">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0 shadow-2xs">
-                        <HiOutlineCalendar className="w-5 h-5" />
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold text-foreground tracking-tight flex items-center gap-2 flex-wrap">
-                            <span>Attendance Register</span>
-                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-muted text-muted-foreground border border-border/60">
-                                {MONTHS[currentMonth]} {currentYear}
-                            </span>
-                        </h1>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Track daily presence, half days, and monthly attendance sheets.
-                        </p>
-                    </div>
-                </div>
-
-                {/* Month Navigator Controls & Reset */}
-                <div className="flex items-center gap-2 flex-wrap">
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Attendance Register"
+                badge={`${MONTHS[currentMonth]} ${currentYear}`}
+                description="Track daily presence, half days, and monthly attendance sheets."
+                actions={
+                <>
                     <div className="flex items-center rounded-lg border border-border bg-card shadow-2xs p-1">
                         <button
                             type="button"
@@ -593,67 +592,46 @@ const AttendancePage = () => {
                         type="button"
                         variant="outline"
                         onClick={handleResetToCurrentMonth}
-                        className="h-9 px-3 rounded-lg border-border bg-card hover:bg-muted text-foreground text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                        className="cursor-pointer"
                         title="Reset to current month and today's date"
                     >
-                        <HiOutlineArrowPath className="w-3.5 h-3.5 text-primary" />
+                        <HiOutlineArrowPath />
                         <span>Reset</span>
                     </Button>
-                </div>
-            </div>
+                </>
+                }
+            />
 
-            {/* Row 2: Summary Stats */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-border transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Total Staff</span>
-                        <div className="w-7 h-7 rounded-lg bg-slate-500/10 flex items-center justify-center">
-                            <HiOutlineUsers className="w-4 h-4 text-slate-500" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-foreground">{stats.totalEmployees}</div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Active employees</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-primary/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Present Today</span>
-                        <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center">
-                            <HiOutlineCheckBadge className="w-4 h-4 text-primary" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-primary">
-                        {stats.presentTodayCount}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Logged for today</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-teal-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Month Full Days</span>
-                        <div className="w-7 h-7 rounded-lg bg-teal-500/10 flex items-center justify-center">
-                            <HiOutlineCheckCircle className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-teal-600 dark:text-teal-400">
-                        {stats.totalFullDays}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Full Day shifts</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-amber-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Month Half Days</span>
-                        <div className="w-7 h-7 rounded-lg bg-amber-500/10 flex items-center justify-center">
-                            <HiOutlineClock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-amber-600 dark:text-amber-400">
-                        {stats.totalHalfDays}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Half Day shifts</div>
-                </div>
-            </div>
+            <StatGrid>
+                <StatCard
+                    label="Total Staff"
+                    value={stats.totalEmployees}
+                    caption="Active employees"
+                    icon={HiOutlineUsers}
+                    tone="neutral"
+                />
+                <StatCard
+                    label="Present Today"
+                    value={stats.presentTodayCount}
+                    caption="Marked for today"
+                    icon={HiOutlineCheckBadge}
+                    tone="success"
+                />
+                <StatCard
+                    label="Month Full Days"
+                    value={stats.totalFullDays}
+                    caption="Full day shifts"
+                    icon={HiOutlineCheckCircle}
+                    tone="info"
+                />
+                <StatCard
+                    label="Month Half Days"
+                    value={stats.totalHalfDays}
+                    caption="Half day shifts"
+                    icon={HiOutlineClock}
+                    tone="warning"
+                />
+            </StatGrid>
 
             {/* Row 3: AG Grid Attendance Table with Custom Headers and Crisp Rendering */}
             <AgGridTable
@@ -728,7 +706,7 @@ const AttendancePage = () => {
                                 });
                                 setIsMarkDialogOpen(true);
                             }}
-                            className="h-9 px-4 gap-1.5 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
+                            className="h-9 px-4 gap-1.5 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
                         >
                             <HiOutlinePlus className="w-4 h-4" />
                             <span>Mark Attendance</span>
@@ -767,12 +745,7 @@ const AttendancePage = () => {
             <Dialog open={isMarkDialogOpen} onOpenChange={setIsMarkDialogOpen}>
                 <DialogContent className="w-[95vw] sm:max-w-md">
                     <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2">
-                            <span className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 text-sm">
-                                <HiOutlineCalendar className="w-4 h-4" />
-                            </span>
-                            <span>Mark / Update Attendance</span>
-                        </DialogTitle>
+                        <DialogTitle>Mark / Update Attendance</DialogTitle>
                         <DialogDescription>
                             Select an employee to record, change status, or unmark attendance.
                         </DialogDescription>
@@ -781,9 +754,9 @@ const AttendancePage = () => {
                     <form onSubmit={handleMarkSubmit} className="space-y-4 py-2">
                         {/* Searchable Select Employee */}
                         <div>
-                            <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                Select Employee <span className="text-red-500">*</span>
-                            </label>
+                            <FormLabel required>
+                                Select Employee
+                            </FormLabel>
                             <SearchableSelect
                                 options={employeeOptions}
                                 value={markForm.empId}
@@ -797,36 +770,36 @@ const AttendancePage = () => {
                         {/* Date Picker */}
                         <div>
                             <div className="flex items-center justify-between mb-1.5">
-                                <label className="block text-xs font-semibold text-foreground/80">
-                                    Attendance Date <span className="text-red-500">*</span>
-                                </label>
+                                <FormLabel htmlFor="attendanceDate" required className="mb-0">
+                                    Attendance Date
+                                </FormLabel>
                                 <button
                                     type="button"
                                     onClick={() => setMarkForm((prev) => ({ ...prev, date: todayStr }))}
-                                    className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold hover:underline cursor-pointer"
+                                    className="cursor-pointer text-xs font-semibold text-primary hover:underline"
                                 >
                                     Set Today
                                 </button>
                             </div>
-                            <input
+                            <Input
+                                id="attendanceDate"
                                 type="date"
                                 required
                                 value={markForm.date}
                                 onChange={(e) => setMarkForm((prev) => ({ ...prev, date: e.target.value }))}
-                                className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:border-ring focus:ring-1 focus:ring-ring"
                             />
                         </div>
 
                         {/* Attendance Status (Full Day, Half Day, Absent, Unmark) */}
                         <div>
-                            <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                Attendance Status <span className="text-red-500">*</span>
-                            </label>
+                            <FormLabel required>
+                                Attendance Status
+                            </FormLabel>
                             <Select
                                 value={markForm.status}
                                 onValueChange={(val) => setMarkForm((prev) => ({ ...prev, status: val }))}
                             >
-                                <SelectTrigger className="w-full h-10">
+                                <SelectTrigger className="w-full">
                                     <SelectValue placeholder="Select Status" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -867,23 +840,19 @@ const AttendancePage = () => {
                                 type="button"
                                 variant="outline"
                                 onClick={() => setIsMarkDialogOpen(false)}
-                                className="h-9 px-4 text-xs font-semibold cursor-pointer"
+                                className="cursor-pointer px-4"
                             >
                                 Cancel
                             </Button>
-                            <Button
-                                type="submit"
-                                disabled={isSubmittingMark}
-                                className="h-9 px-4 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 disabled:opacity-60 gap-1.5"
-                            >
+                            <Button type="submit" disabled={isSubmittingMark} className="cursor-pointer px-4">
                                 {isSubmittingMark ? (
                                     <>
-                                        <CgSpinner className="w-4 h-4 animate-spin" />
+                                        <CgSpinner className="size-4 animate-spin" />
                                         <span>Saving...</span>
                                     </>
                                 ) : (
                                     <>
-                                        <HiOutlineCheck className="w-4 h-4" />
+                                        <HiOutlineCheck className="size-4" />
                                         <span>Save Changes</span>
                                     </>
                                 )}

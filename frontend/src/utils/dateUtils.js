@@ -2,6 +2,15 @@
  * Utility functions for Date and Date-range calculations
  */
 
+/**
+ * Indian financial year (April–March) label for a date, e.g. "FY 26–27".
+ */
+export const getFinancialYearLabel = (d = new Date()) => {
+  const startYear = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  const short = (y) => String(y).slice(-2);
+  return `FY ${short(startYear)}–${short(startYear + 1)}`;
+};
+
 export const formatDateToISO = (d) => {
   if (!d) return "";
   const date = d instanceof Date ? d : new Date(d);

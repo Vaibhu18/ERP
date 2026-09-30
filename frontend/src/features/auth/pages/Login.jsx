@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import logoImg from "@/assets/logo.jpg";
 
@@ -20,6 +20,7 @@ import { CgSpinner } from "react-icons/cg";
 import { loginSchema } from "@/validations/auth.schema";
 
 import { useAuth } from "../authContext";
+import { getPostLoginPath } from "@/router/redirects";
 import { errorFormatter } from "@/utils/errorFormatter";
 import { Input } from "@/components/ui/input";
 
@@ -30,6 +31,7 @@ const DEFAULT_VALUES = {
 
 const Login = () => {
     const navigate = useNavigate();
+    const location = useLocation();
     const { login } = useAuth();
     const [showPassword, setShowPassword] = useState(false);
 
@@ -78,7 +80,8 @@ const Login = () => {
                     color: "#15d47e",
                 },
             });
-            navigate("/dashboard", { replace: true });
+            // Back to the page that sent the user here (or the dashboard)
+            navigate(getPostLoginPath(location), { replace: true });
         } catch (err) {
             const { title, message } = errorFormatter(err);
             toast.error(title, {
@@ -232,11 +235,11 @@ const Login = () => {
                                     )}
                                 </div>
 
-                                {/* Submit Button: Linear Gradient Red to Pink */}
+                                {/* Submit Button */}
                                 <button
                                     type="submit"
                                     disabled={isSubmitting}
-                                    className="group w-full h-10 mt-2 rounded-lg bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:from-red-700 hover:via-rose-600 hover:to-pink-700 text-white text-sm font shadow-md shadow-rose-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 active:scale-[0.99]"
+                                    className="group w-full h-10 mt-2 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 active:scale-[0.99]"
                                 >
                                     {isSubmitting ? (
                                         <>

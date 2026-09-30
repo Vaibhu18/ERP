@@ -2,13 +2,12 @@ import { useState, useMemo, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import {
     HiOutlineCube,
-    HiOutlinePlus,
     HiOutlineArrowPath,
+    HiOutlineArrowLeft,
     HiOutlineDocumentArrowDown,
     HiOutlinePencilSquare,
     HiOutlineTrash,
     HiOutlineCheck,
-    HiOutlineXMark,
     HiOutlineExclamationTriangle,
     HiOutlineTag,
     HiOutlineScale,
@@ -18,6 +17,7 @@ import { CgSpinner } from "react-icons/cg";
 
 import AgGridTable from "@/components/reusables/AgGridTable";
 import { Button } from "@/components/ui/button";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
 import { Input } from "@/components/ui/input";
 import {
     Select,
@@ -36,9 +36,14 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import PageHeader from "@/components/page/PageHeader";
+import PageTabs from "@/components/page/PageTabs";
+import { FormHeader, FormSection, FormActions } from "@/components/form/FormLayout";
+import { FormLabel, FieldError, FieldHint } from "@/components/form/Field";
 
 import { useProduction } from "../productionContext";
 import { exportToExcel } from "@/utils/excelExport";
+import { formatDateToISO } from "@/utils/dateUtils";
 import { errorFormatter } from "@/utils/errorFormatter";
 
 export const ProductPage = () => {
@@ -207,41 +212,39 @@ export const ProductPage = () => {
 
     // Excel Export
     const handleExportExcel = async () => {
-        if (products.length === 0) {
+        // Exactly what the table shows: search, column filters and sort
+        const visibleProducts = gridRef.current?.getVisibleRows?.() ?? products;
+        if (visibleProducts.length === 0) {
             toast.error("No products to export");
             return;
         }
 
         setIsExporting(true);
         try {
-            const columns = [
-                { header: "#", key: "srNo", width: 6 },
-                { header: "Product Name", key: "name", width: 28 },
-                { header: "Measurement Unit", key: "unit", width: 18 },
-                { header: "Active Status", key: "status", width: 14 },
-                { header: "Created Date", key: "createdAt", width: 18 },
-            ];
-
-            const rows = products.map((p, index) => ({
+            const rows = visibleProducts.map((p, index) => ({
                 srNo: index + 1,
                 name: p.name || "",
-                unit: p.unit || "QTY",
+                unit: p.unit === "WEIGHT" ? "Weight (Kg)" : "Quantity (Pcs)",
                 status: p.isActive ? "Active" : "Inactive",
-                createdAt: p.createdAt ? new Date(p.createdAt).toLocaleDateString("en-IN") : "-",
+                createdAt: p.createdAt,
             }));
 
             await exportToExcel({
-                columns,
+                columns: [
+                    { header: "#", key: "srNo", type: "index" },
+                    { header: "Product Name", key: "name" },
+                    { header: "Measured In", key: "unit" },
+                    { header: "Status", key: "status", tone: (value) => (value === "Active" ? "success" : "neutral") },
+                    { header: "Created On", key: "createdAt", type: "date" },
+                ],
                 data: rows,
-                sheetName: "Products Catalog",
-                fileName: "Swara_Products_Catalog",
-                title: "SWARA ENTERPRISES - PRODUCT CATALOG",
+                sheetName: "Products",
+                fileName: `Products_Catalog_${formatDateToISO(new Date())}`,
+                title: "Product Catalog",
+                filters: [{ label: "Search", value: gridRef.current?.getSearchText?.() }],
             });
 
-            toast.success("Excel Export Ready", {
-                description: "Downloaded Swara_Products_Catalog.xlsx",
-                style: { color: "#16a34a" },
-            });
+            toast.success("Excel Export Ready", { description: `${rows.length} products exported.` });
         } catch (err) {
             console.error("Product export error:", err);
             toast.error("Export Failed", { description: "Unable to generate Excel file." });
@@ -391,125 +394,58 @@ export const ProductPage = () => {
     );
 
     return (
-        <div className="w-full space-y-4 p-1 pb-10">
-            {/* Page Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-3">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0 shadow-2xs">
-                        <HiOutlineCube className="w-5 h-5" />
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold text-foreground tracking-tight flex items-center gap-2 flex-wrap">
-                            <span>Products Management</span>
-                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-muted text-muted-foreground border border-border/60">
-                                Catalog ({products.length})
-                            </span>
-                        </h1>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Manage finished goods catalog, inventory measurement units, and product operational statuses.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            {/* Top KPI Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-border transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Total Products</span>
-                        <div className="w-7 h-7 rounded-lg bg-slate-500/10 flex items-center justify-center">
-                            <HiOutlineCube className="w-4 h-4 text-slate-500" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-foreground">{stats.total}</div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Registered SKUs</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-emerald-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Active Catalog</span>
-                        <div className="w-7 h-7 rounded-lg bg-emerald-500/10 flex items-center justify-center">
-                            <HiOutlineCheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">{stats.active}</div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Ready for production & sales</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-blue-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">QTY Products</span>
-                        <div className="w-7 h-7 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                            <HiOutlineTag className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-blue-600 dark:text-blue-400">{stats.qtyCount}</div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Measured by Pieces / Count</div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs hover:border-purple-500/30 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">WEIGHT Products</span>
-                        <div className="w-7 h-7 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                            <HiOutlineScale className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                        </div>
-                    </div>
-                    <div className="mt-2 text-2xl font-bold text-purple-600 dark:text-purple-400">{stats.weightCount}</div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">Measured by Kilograms / Tons</div>
-                </div>
-            </div>
-
-            {/* Segmented Navigation Tabs */}
-            <div className="border-b border-border">
-                <div className="flex items-center gap-1">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            if (editingProduct) handleCancelEdit();
-                            setActiveTab("details");
+        <div className="w-full space-y-4 pb-10">
+            <PageHeader
+                title="Products Management"
+                badge={`Catalog (${products.length})`}
+                description="Manage finished goods catalog, inventory measurement units, and product operational statuses."
+                tabs={
+                    <PageTabs
+                        value={activeTab}
+                        onChange={(tab) => {
+                            if (tab === "details" && editingProduct) handleCancelEdit();
+                            setActiveTab(tab);
                         }}
-                        className={`flex items-center gap-2 px-1 pb-3 pt-1 text-sm font-semibold border-b-2 transition-all cursor-pointer mr-3 ${activeTab === "details"
-                            ? "border-primary text-primary"
-                            : "border-transparent text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        <HiOutlineCube className="size-4" />
-                        <span>Product Catalog</span>
-                        <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-bold ${activeTab === "details"
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-muted text-muted-foreground"
-                                }`}
-                        >
-                            {products.length}
-                        </span>
-                    </button>
+                        items={[
+                            { value: "details", label: "Product Catalog", count: products.length },
+                            editingProduct
+                                ? { value: "add", label: "Edit Product", status: "Editing" }
+                                : { value: "add", label: "Add Product" },
+                        ]}
+                    />
+                }
+            />
 
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab("add")}
-                        className={`flex items-center gap-2 px-1 pb-3 pt-1 text-sm font-semibold border-b-2 transition-all cursor-pointer ${activeTab === "add"
-                            ? "border-primary text-primary"
-                            : "border-transparent text-muted-foreground hover:text-foreground"
-                            }`}
-                    >
-                        {editingProduct ? (
-                            <>
-                                <HiOutlinePencilSquare className="size-4" />
-                                <span>Edit Product</span>
-                                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                                    Editing
-                                </span>
-                            </>
-                        ) : (
-                            <>
-                                <HiOutlinePlus className="size-4" />
-                                <span>Add Product</span>
-                            </>
-                        )}
-                    </button>
-                </div>
-            </div>
+            <StatGrid>
+                <StatCard
+                    label="Total Products"
+                    value={stats.total}
+                    caption="Registered SKUs"
+                    icon={HiOutlineCube}
+                    tone="neutral"
+                />
+                <StatCard
+                    label="Active Catalog"
+                    value={stats.active}
+                    caption="Ready for production & sales"
+                    icon={HiOutlineCheckCircle}
+                    tone="success"
+                />
+                <StatCard
+                    label="Quantity Products"
+                    value={stats.qtyCount}
+                    caption="Measured in pieces"
+                    icon={HiOutlineTag}
+                    tone="info"
+                />
+                <StatCard
+                    label="Weight Products"
+                    value={stats.weightCount}
+                    caption="Measured in kilograms"
+                    icon={HiOutlineScale}
+                    tone="purple"
+                />
+            </StatGrid>
 
             {/* Tab 1: Product Catalog Details */}
             {activeTab === "details" && (
@@ -558,21 +494,6 @@ export const ProductPage = () => {
                                 </Button>
                             </div>
 
-                            {/* Row 2 on mobile: Add Product takes full width */}
-                            <Button
-                                type="button"
-                                size="sm"
-                                onClick={() => {
-                                    setEditingProduct(null);
-                                    setFormData({ name: "", unit: "QTY" });
-                                    setFormErrors({});
-                                    setActiveTab("add");
-                                }}
-                                className="h-9 px-4 gap-1.5 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
-                            >
-                                <HiOutlinePlus className="w-4 h-4" />
-                                <span>Add Product</span>
-                            </Button>
                         </div>
                     }
                 />
@@ -580,138 +501,119 @@ export const ProductPage = () => {
 
             {/* Tab 2: Add or Edit Product Form */}
             {activeTab === "add" && (
-                <div className="max-w-2xl mx-auto rounded-xl border border-border/80 bg-card p-5 sm:p-6 shadow-xs space-y-6">
-                    <div className="flex items-center justify-between border-b border-border/70 pb-3">
-                        <div className="flex items-center gap-3">
-                            <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                                {editingProduct ? <HiOutlinePencilSquare className="size-5" /> : <HiOutlinePlus className="size-5" />}
-                            </div>
+                <form onSubmit={handleFormSubmit} className="space-y-4 pb-8">
+                    <FormHeader
+                        title={editingProduct ? `Edit Product: ${editingProduct.name}` : "Register New Product"}
+                        description={
+                            editingProduct
+                                ? "Update product title or unit of measurement specifications."
+                                : "Provide product designation and inventory measurement unit."
+                        }
+                        actions={
+                            <Button type="button" variant="outline" size="sm" onClick={handleCancelEdit} className="cursor-pointer">
+                                <HiOutlineArrowLeft className="size-3.5" />
+                                <span>Cancel & Back</span>
+                            </Button>
+                        }
+                    />
+
+                    <FormSection title="Product Details">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            {/* Product Name */}
                             <div>
-                                <h2 className="text-base font-bold text-foreground">
-                                    {editingProduct ? `Edit Product: ${editingProduct.name}` : "Register New Product"}
-                                </h2>
-                                <p className="text-xs text-muted-foreground">
-                                    {editingProduct
-                                        ? "Update product title or unit of measurement specifications."
-                                        : "Provide product designation and inventory measurement unit."}
-                                </p>
+                                <FormLabel htmlFor="productName" required>
+                                    Product Name
+                                </FormLabel>
+                                <Input
+                                    id="productName"
+                                    type="text"
+                                    placeholder="e.g. 500ml HDPE Bottle, 1-inch PVC Pipe, LDPE Film"
+                                    value={formData.name}
+                                    onChange={(e) => {
+                                        setFormData((prev) => ({ ...prev, name: e.target.value }));
+                                        if (formErrors.name) {
+                                            setFormErrors((prev) => ({ ...prev, name: undefined }));
+                                        }
+                                    }}
+                                    aria-invalid={Boolean(formErrors.name)}
+                                />
+                                {formErrors.name ? (
+                                    <FieldError>{formErrors.name}</FieldError>
+                                ) : (
+                                    <FieldHint>
+                                        Minimum 2 characters. Only letters, numbers, spaces, and (), . - characters are permitted.
+                                    </FieldHint>
+                                )}
+                            </div>
+
+                            {/* Measurement Unit */}
+                            <div>
+                                <FormLabel required>Unit of Measurement</FormLabel>
+                                <Select
+                                    value={formData.unit}
+                                    onValueChange={(val) => {
+                                        setFormData((prev) => ({ ...prev, unit: val }));
+                                        if (formErrors.unit) {
+                                            setFormErrors((prev) => ({ ...prev, unit: undefined }));
+                                        }
+                                    }}
+                                >
+                                    <SelectTrigger className="w-full" aria-invalid={Boolean(formErrors.unit)}>
+                                        <SelectValue placeholder="Select measurement unit" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="QTY">
+                                            <span className="flex items-center gap-2">
+                                                <span>Quantity (Pcs)</span>
+                                                <span className="text-xs text-muted-foreground">Whole numbers</span>
+                                            </span>
+                                        </SelectItem>
+                                        <SelectItem value="WEIGHT">
+                                            <span className="flex items-center gap-2">
+                                                <span>Weight (Kg)</span>
+                                                <span className="text-xs text-muted-foreground">Decimals allowed</span>
+                                            </span>
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                <FieldError>{formErrors.unit}</FieldError>
                             </div>
                         </div>
+                    </FormSection>
 
-                        {editingProduct && (
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={handleCancelEdit}
-                                className="h-8 px-2.5 text-xs cursor-pointer gap-1"
-                            >
-                                <HiOutlineXMark className="w-3.5 h-3.5" />
-                                <span>Cancel Edit</span>
-                            </Button>
-                        )}
-                    </div>
-
-                    <form onSubmit={handleFormSubmit} className="space-y-4">
-                        {/* Product Name */}
-                        <div>
-                            <label htmlFor="productName" className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                Product Name <span className="text-red-500">*</span>
-                            </label>
-                            <Input
-                                id="productName"
-                                type="text"
-                                placeholder="e.g. 500ml HDPE Bottle, 1-inch PVC Pipe, LDPE Film"
-                                value={formData.name}
-                                onChange={(e) => {
-                                    setFormData((prev) => ({ ...prev, name: e.target.value }));
-                                    if (formErrors.name) {
-                                        setFormErrors((prev) => ({ ...prev, name: undefined }));
-                                    }
-                                }}
-                                className={`h-10 text-xs ${formErrors.name ? "border-red-500 focus:border-red-500" : ""}`}
-                            />
-                            {formErrors.name ? (
-                                <p className="mt-1 text-xs text-red-500 font-medium">{formErrors.name}</p>
+                    <FormActions className="rounded-xl border border-border bg-card px-5 py-3.5 shadow-2xs sm:px-6">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                // Editing: back to the saved values. New entry: clear the form.
+                                if (editingProduct) {
+                                    handleStartEdit(editingProduct);
+                                    return;
+                                }
+                                setFormData({ name: "", unit: "QTY" });
+                                setFormErrors({});
+                            }}
+                            className="cursor-pointer px-4"
+                        >
+                            <HiOutlineArrowPath className="size-4" />
+                            <span>Reset</span>
+                        </Button>
+                        <Button type="submit" disabled={isSubmitting} className="cursor-pointer px-4">
+                            {isSubmitting ? (
+                                <>
+                                    <CgSpinner className="size-4 animate-spin" />
+                                    <span>{editingProduct ? "Updating..." : "Registering..."}</span>
+                                </>
                             ) : (
-                                <p className="mt-1 text-[11px] text-muted-foreground">
-                                    Minimum 2 characters. Only letters, numbers, spaces, and (), . - characters are permitted.
-                                </p>
+                                <>
+                                    <HiOutlineCheck className="size-4" />
+                                    <span>{editingProduct ? "Update Product" : "Save Product"}</span>
+                                </>
                             )}
-                        </div>
-
-                        {/* Measurement Unit */}
-                        <div>
-                            <label className="block text-xs font-semibold text-foreground/80 mb-1.5">
-                                Unit of Measurement <span className="text-red-500">*</span>
-                            </label>
-                            <Select
-                                value={formData.unit}
-                                onValueChange={(val) => {
-                                    setFormData((prev) => ({ ...prev, unit: val }));
-                                    if (formErrors.unit) {
-                                        setFormErrors((prev) => ({ ...prev, unit: undefined }));
-                                    }
-                                }}
-                            >
-                                <SelectTrigger className="w-full h-10 text-xs">
-                                    <SelectValue placeholder="Select Measurement Unit" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="QTY" className="text-xs">
-                                        <div className="flex items-center gap-2">
-                                            <span className="font-semibold text-blue-600 dark:text-blue-400">QTY</span>
-                                            <span className="text-muted-foreground">— Pieces / Unit Count (Whole numbers)</span>
-                                        </div>
-                                    </SelectItem>
-                                    <SelectItem value="WEIGHT" className="text-xs">
-                                        <div className="flex items-center gap-2">
-                                            <span className="font-semibold text-purple-600 dark:text-purple-400">WEIGHT</span>
-                                            <span className="text-muted-foreground">— Kilograms / Tons (Decimal precision)</span>
-                                        </div>
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                            {formErrors.unit && (
-                                <p className="mt-1 text-xs text-red-500 font-medium">{formErrors.unit}</p>
-                            )}
-                        </div>
-
-                        {/* Form Action Buttons */}
-                        <div className="flex items-center justify-end gap-3 pt-3 border-t border-border/70">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => {
-                                    setFormData({ name: "", unit: "QTY" });
-                                    setFormErrors({});
-                                    if (editingProduct) handleCancelEdit();
-                                }}
-                                className="h-9 px-4 text-xs font-semibold cursor-pointer"
-                            >
-                                Reset
-                            </Button>
-
-                            <Button
-                                type="submit"
-                                disabled={isSubmitting}
-                                className="h-9 px-5 text-xs font-semibold bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 hover:opacity-95 text-white shadow-xs cursor-pointer active:scale-98 disabled:opacity-60 gap-1.5"
-                            >
-                                {isSubmitting ? (
-                                    <>
-                                        <CgSpinner className="size-4 animate-spin" />
-                                        <span>{editingProduct ? "Updating..." : "Registering..."}</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <HiOutlineCheck className="size-4" />
-                                        <span>{editingProduct ? "Update Product" : "Save Product"}</span>
-                                    </>
-                                )}
-                            </Button>
-                        </div>
-                    </form>
-                </div>
+                        </Button>
+                    </FormActions>
+                </form>
             )}
 
             {/* Delete Confirmation Alert Dialog */}

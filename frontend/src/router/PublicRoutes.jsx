@@ -1,20 +1,19 @@
 import { useAuth } from "@/features/auth/authContext";
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
+import LoadingPage from "@/components/reusables/LoadingPage";
+import { getPostLoginPath } from "./redirects";
 
+/** Login / register pages: signed-in users go back to where they were headed (or the dashboard). */
 const PublicRoutes = () => {
     const { isAuthenticated, isLoading } = useAuth();
-    // if (isLoading) {
-    //     return <LoadingPage message="Loading..." subtitle="Please wait a moment" />;
-    // }
+    const location = useLocation();
 
     if (isLoading) {
-        return (
-            <div>Loading...</div>
-        )
+        return <LoadingPage />;
     }
 
     if (isAuthenticated) {
-        return <Navigate to="/dashboard" replace />;
+        return <Navigate to={getPostLoginPath(location)} replace />;
     }
 
     return <Outlet />;

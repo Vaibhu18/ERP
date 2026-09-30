@@ -1,6 +1,7 @@
 import dns from "node:dns";
 import mongoose from "mongoose";
 import ENV from "./env.js";
+import { backfillDocumentNumbers } from "../services/documentNumber.service.js";
 
 dns.setServers(["8.8.8.8", "8.8.4.4"]);
 
@@ -18,7 +19,10 @@ const connectDB = async () => {
   if (!cached.promise) {
     cached.promise = mongoose.connect(ENV.MONGO_URI).then((mongooseInstance) => {
       console.log(`Database connected successfully: ${mongooseInstance.connection.host}`);
-      return mongooseInstance;
+      // Older bills, customers and employees get sequential numbers (no-op once all are numbered)
+      return backfillDocumentNumbers()
+        .catch((error) => console.error("Document number backfill failed:", error?.message || error))
+        .then(() => mongooseInstance);
     });
   }
 

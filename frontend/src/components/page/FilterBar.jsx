@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 /** Shared look for every control that sits in a FilterBar. */
 export const FILTER_CONTROL =
-    "h-9 w-auto rounded-lg border-input bg-background text-[13px] font-medium shadow-xs";
+    "h-9 w-auto rounded-lg border-input bg-background dark:bg-input/30 text-[13px] font-medium shadow-xs";
 
 /** One row of filters above a table: date range first, then page-specific selects. */
 const FilterBar = ({ className, children }) => (

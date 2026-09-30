@@ -64,14 +64,19 @@ export const purchaseSchema = z.object({
     products: z.array(purchaseItemSchema, { error: "Products list is required" })
         .min(1, "A purchase bill must contain at least one product"),
     discount: decimalNumberSchema("Discount", 10, 2).default(0),
-    isPaid: booleanSchema("isPaid"),
+    // Amount paid on the bill now: 0 = full credit, more than what is due = advance
+    paidAmount: z.preprocess(
+        (val) => (val === "" || val === null || val === undefined ? 0 : val),
+        decimalNumberSchema("Paid amount", 10, 2)
+    ),
+    isPaid: booleanSchema("isPaid").optional(),
     transactionMode: enumSchema("Transaction mode", PAYMENT_MODES).optional(),
     remark: sanitize(z.string().max(250, "Remark cannot exceed 250 characters.")).optional(),
 }).superRefine((data, ctx) => {
-    if (data.isPaid && !data.transactionMode) {
+    if (Number(data.paidAmount) > 0 && !data.transactionMode) {
         ctx.addIssue({
             code: "custom",
-            message: "Transaction mode is required when bill is marked as paid",
+            message: "Payment mode is required when an amount is paid",
             path: ["transactionMode"],
         });
     }

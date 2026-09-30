@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import Customer from "../models/customer.model.js";
 import Account from "../models/account.model.js";
+import { partyHasLedger } from "../services/ledger.service.js";
+import { nextDocumentNumber } from "../services/documentNumber.service.js";
 import { errorResponse, successResponse } from "../utils/response.js";
 
 export const registerCustomer = async (req, res) => {
@@ -72,6 +74,7 @@ export const registerCustomer = async (req, res) => {
 
         let customer;
         try {
+            customerData.customerCode = await nextDocumentNumber("CUSTOMER");
             customer = await Customer.create(customerData);
         } catch (createError) {
             // Revert account adjustment on creation failure
@@ -167,6 +170,17 @@ export const updateCustomer = async (req, res) => {
             : oldPayableAmount;
 
         // Mutually exclusive: cannot have both receivable and payable > 0
+        // Once bills or payments exist the balance is driven by the party ledger; opening dues are frozen
+        const balanceChanged = newReceivableAmount !== oldReceivableAmount || newPayableAmount !== oldPayableAmount;
+        if (balanceChanged && (await partyHasLedger(existingCustomer._id))) {
+            return errorResponse(
+                res,
+                409,
+                "OPENING_BALANCE_LOCKED",
+                "Opening dues can't be changed after bills or payments are recorded for this party. Record a receipt or payment to adjust the balance."
+            );
+        }
+
         if (newReceivableAmount > 0 && newPayableAmount > 0) {
             return errorResponse(
                 res,
@@ -223,6 +237,7 @@ export const updateCustomer = async (req, res) => {
         // Sanitize update data to prevent mass-assignment
         const updateData = { ...req.body };
         delete updateData._id;
+        delete updateData.customerCode;
         delete updateData.isDelete;
         delete updateData.createdBy;
         delete updateData.createdAt;

@@ -6,7 +6,8 @@ import { PAYMENT_MODES } from "@/validations/constants";
 export const PAYMENT_STATUS_OPTIONS = [
     { value: "ALL", label: "All statuses" },
     { value: "PAID", label: "Paid" },
-    { value: "UNPAID", label: "Unpaid / Credit" },
+    { value: "PARTIAL", label: "Partially paid" },
+    { value: "UNPAID", label: "Unpaid" },
 ];
 
 // Purchase bills only

@@ -35,4 +35,20 @@ export const TRANSACTION_TYPES = ["Credit", "Debit"];
 
 export const EMPLOYEE_TYPES = ["Worker", "Cleaner"];
 
-export const BILL_TYPES = ["Normal", "GST"];
+export const BILL_TYPES = ["Normal", "GST"];
+
+export const EXPENSE_CATEGORIES = [
+    "Light Bill",
+    "Water Bill",
+    "Rent",
+    "Petrol / Diesel",
+    "Vehicle Maintenance",
+    "Machine Repair & Maintenance",
+    "Telephone / Internet",
+    "Office Supplies",
+    "Transport / Freight",
+    "Food & Refreshments",
+    "Labour Charges",
+    "Taxes & Fees",
+    "Other",
+];

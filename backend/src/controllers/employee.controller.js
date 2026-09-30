@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Employee from "../models/employee.model.js";
+import { nextDocumentNumber } from "../services/documentNumber.service.js";
 import { errorResponse, successResponse } from "../utils/response.js";
 import Account from "../models/account.model.js";
 
@@ -56,6 +57,7 @@ export const registerEmployee = async (req, res) => {
         let employee;
 
         try {
+            employeeData.employeeCode = await nextDocumentNumber("EMPLOYEE");
             employee = await Employee.create(employeeData);
         } catch (error) {
             await Account.updateOne(
@@ -171,6 +173,7 @@ export const updateEmployee = async (req, res) => {
         // Sanitize update data to prevent mass-assignment
         const updateData = { ...req.body };
         delete updateData._id;
+        delete updateData.employeeCode;
         delete updateData.isDelete;
         delete updateData.createdBy;
         delete updateData.createdAt;

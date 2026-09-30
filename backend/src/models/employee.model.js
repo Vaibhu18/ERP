@@ -3,6 +3,12 @@ import { EMPLOYEE_TYPES, GENDERS, LANGUAGES, QUALIFICATIONS } from "../validatio
 
 const employeeSchema = new mongoose.Schema(
     {
+        // Employee ID, e.g. "SEEMP001" (see services/documentNumber.service.js)
+        employeeCode: {
+            type: String,
+            trim: true,
+        },
+
         name: {
             type: String,
             required: [true, "Name is required."],
@@ -145,6 +151,9 @@ employeeSchema.index(
     { unique: true, partialFilterExpression: { isDelete: false } }
 );
 employeeSchema.index({ isActive: 1, isDelete: 1 });
+
+// Unique once assigned (older records get a number from the startup backfill)
+employeeSchema.index({ employeeCode: 1 }, { unique: true, partialFilterExpression: { employeeCode: { $type: "string" } } });
 
 const Employee =
     mongoose.models.Employee || mongoose.model("Employee", employeeSchema);

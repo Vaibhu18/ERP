@@ -1,866 +1,467 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { CgSpinner } from "react-icons/cg";
 import {
     HiOutlineArrowPath,
-    HiOutlineDocumentArrowDown,
-    HiOutlinePlus,
+    HiOutlineCalendarDays,
+    HiOutlineChartBar,
+    HiOutlineCheckBadge,
     HiOutlineChevronLeft,
     HiOutlineChevronRight,
-    HiOutlineCheck,
+    HiOutlineClipboardDocumentCheck,
+    HiOutlineDocumentArrowDown,
     HiOutlineUsers,
-    HiOutlineCheckBadge,
-    HiOutlineClock,
-    HiOutlineCheckCircle,
+    HiOutlineXCircle,
 } from "react-icons/hi2";
-import { CgSpinner } from "react-icons/cg";
 
-import AgGridTable from "@/components/reusables/AgGridTable";
-import { SearchableSelect } from "@/components/ui/searchable-select";
-import { Button } from "@/components/ui/button";
-import StatCard, { StatGrid } from "@/components/page/StatCard";
-import { Input } from "@/components/ui/input";
 import PageHeader from "@/components/page/PageHeader";
-import { FormLabel } from "@/components/form/Field";
-import { attendanceService } from "../attendance.service";
-import { useEmployee } from "../employeeContext";
+import PageTabs from "@/components/page/PageTabs";
+import StatCard, { StatGrid } from "@/components/page/StatCard";
+import { Button } from "@/components/ui/button";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
 import { exportToExcel } from "@/utils/excelExport";
 import { errorFormatter } from "@/utils/errorFormatter";
+import { attendanceService } from "../attendance.service";
+import DailyAttendance from "../components/attendance/DailyAttendance";
+import AttendanceRegister from "../components/attendance/AttendanceRegister";
+import MarkDayDialog from "../components/attendance/MarkDayDialog";
 import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
+    MONTHS,
+    STATUS,
+    STATUS_ORDER,
+    codeOf,
+    isOff,
+    formatDayLabel,
+    getMonthDays,
+    parseDateStr,
+    summarize,
+    toDateStr,
+    todayDateStr,
+    withDayStatus,
+    workingDaysIn,
+} from "../utils/attendance";
 
-const MONTHS = [
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December"
-];
+const BULK_CONCURRENCY = 4;
 
-const getMonthDates = (year, monthIndex) => {
-    const totalDays = new Date(year, monthIndex + 1, 0).getDate();
-    const days = [];
-    for (let day = 1; day <= totalDays; day++) {
-        const dateObj = new Date(year, monthIndex, day);
-        const dayName = dateObj.toLocaleDateString("en-US", { weekday: "short" });
-        const dateStr = `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-        const isWeekend = dateObj.getDay() === 0; // Sunday
-        days.push({
-            day,
-            dayName,
-            dateStr,
-            isWeekend,
-        });
-    }
-    return days;
-};
-
-// Clean 2-row custom header for Day columns (e.g. "01" on top, "Tu" below)
-const CustomDayHeader = ({ day, dayName, isWeekend }) => {
-    return (
-        <div className="flex flex-col items-center justify-center w-full py-1 leading-tight select-none pointer-events-none">
-            <span className={`text-xs font-bold ${isWeekend ? "text-rose-500" : "text-foreground"}`}>
-                {String(day).padStart(2, "0")}
-            </span>
-            <span className={`text-[10px] font-semibold uppercase tracking-wider ${isWeekend ? "text-rose-400 font-bold" : "text-muted-foreground/70"}`}>
-                {dayName.slice(0, 2)}
-            </span>
-        </div>
-    );
-};
+const lastDayOf = (year, monthIndex) => new Date(year, monthIndex + 1, 0).getDate();
 
 const AttendancePage = () => {
-    const { employees, getEmployeeList } = useEmployee();
+    const isMobile = useIsMobile();
     const gridRef = useRef(null);
+    const todayStr = useMemo(() => todayDateStr(), []);
+    const today = parseDateStr(todayStr);
 
-    // Date / Month Navigation state
-    const today = useMemo(() => new Date(), []);
-    const todayStr = useMemo(
-        () =>
-            `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`,
-        [today]
-    );
-    const [currentYear, setCurrentYear] = useState(() => today.getFullYear());
-    const [currentMonth, setCurrentMonth] = useState(() => today.getMonth());
+    // One selected date drives the month shown, the daily list and the KPIs
+    const [selectedDate, setSelectedDate] = useState(todayStr);
+    const [activeTab, setActiveTab] = useState("daily");
+    const { year, monthIndex } = parseDateStr(selectedDate);
+    const monthKey = `${year}-${monthIndex}`;
+    const monthLabel = `${MONTHS[monthIndex]} ${year}`;
+    const isCurrentMonth = year === today.year && monthIndex === today.monthIndex;
 
-    // Attendance records from backend
-    const [attendanceData, setAttendanceData] = useState([]);
-    const [isLoading, setIsLoading] = useState(false);
+    const monthDays = useMemo(() => getMonthDays(year, monthIndex, todayStr), [year, monthIndex, todayStr]);
+    const workingDays = workingDaysIn(monthDays);
+    const startDate = monthDays[0].dateStr;
+    const endDate = monthDays[monthDays.length - 1].dateStr;
+
+    // Rows are tagged with their month so another month's data is never shown while loading
+    const [monthData, setMonthData] = useState({ key: null, rows: [] });
+    const employees = useMemo(() => (monthData.key === monthKey ? monthData.rows : []), [monthData, monthKey]);
+    const [isRefreshing, setIsRefreshing] = useState(false);
+    const isLoading = monthData.key !== monthKey || isRefreshing;
     const [isExporting, setIsExporting] = useState(false);
+    const [savingIds, setSavingIds] = useState(() => new Set());
+    const [isBulkSaving, setIsBulkSaving] = useState(false);
+    const [confirmBulk, setConfirmBulk] = useState(false);
+    const [cellTarget, setCellTarget] = useState(null);
 
-    // Single Mark / Update Attendance Dialog State
-    const [isMarkDialogOpen, setIsMarkDialogOpen] = useState(false);
-    const [markForm, setMarkForm] = useState({
-        empId: "",
-        date: todayStr,
-        status: "Full Day",
-    });
-    const [isSubmittingMark, setIsSubmittingMark] = useState(false);
-
-    // Compute month days list
-    const monthDays = useMemo(() => getMonthDates(currentYear, currentMonth), [currentYear, currentMonth]);
-    const startDateStr = monthDays[0]?.dateStr;
-    const endDateStr = monthDays[monthDays.length - 1]?.dateStr;
-
-    // Fetch monthly attendance from API
-    const fetchAttendance = useCallback(async () => {
-        if (!startDateStr || !endDateStr) return;
-        setIsLoading(true);
-        try {
-            const res = await attendanceService.getAllAttendance({
-                startDate: startDateStr,
-                endDate: endDateStr,
-            });
-            const data = res?.data?.data?.attendance || [];
-            setAttendanceData(Array.isArray(data) ? data : []);
-        } catch (err) {
-            const { title, message } = errorFormatter(err);
-            toast.error(title, { description: message });
-        } finally {
-            setIsLoading(false);
-        }
-    }, [startDateStr, endDateStr]);
-
+    // Fetch the visible month; state is only set in the promise callbacks ("loading" derives from monthData.key)
+    const [reloadToken, setReloadToken] = useState(0);
     useEffect(() => {
-        let isCancelled = false;
-        const load = async () => {
-            if (!startDateStr || !endDateStr) return;
-            setIsLoading(true);
-            try {
-                const res = await attendanceService.getAllAttendance({
-                    startDate: startDateStr,
-                    endDate: endDateStr,
-                });
-                if (!isCancelled) {
-                    const data = res?.data?.data?.attendance || [];
-                    setAttendanceData(Array.isArray(data) ? data : []);
-                }
-            } catch (err) {
-                if (!isCancelled) {
-                    const { title, message } = errorFormatter(err);
-                    toast.error(title, { description: message });
-                }
-            } finally {
-                if (!isCancelled) {
-                    setIsLoading(false);
-                }
-            }
-        };
-
-        load();
-
+        let cancelled = false;
+        attendanceService
+            .getAllAttendance({ startDate, endDate })
+            .then((res) => {
+                const rows = res?.data?.data?.attendance;
+                if (!cancelled) setMonthData({ key: monthKey, rows: Array.isArray(rows) ? rows : [] });
+            })
+            .catch((err) => {
+                if (cancelled) return;
+                setMonthData({ key: monthKey, rows: [] });
+                const { title, message } = errorFormatter(err);
+                toast.error(title || "Could not load attendance", { description: message });
+            })
+            .finally(() => {
+                if (!cancelled) setIsRefreshing(false);
+            });
         return () => {
-            isCancelled = true;
+            cancelled = true;
         };
-    }, [startDateStr, endDateStr]);
+    }, [startDate, endDate, monthKey, reloadToken]);
 
-    // Ensure employees list is loaded
-    useEffect(() => {
-        if (!employees || employees.length === 0) {
-            getEmployeeList();
-        }
-    }, [employees, getEmployeeList]);
-
-    // Format employee options for SearchableSelect
-    const employeeOptions = useMemo(() => {
-        return (employees || []).map((emp) => ({
-            value: emp._id || emp.id,
-            label: emp.name || "Unnamed Employee",
-            subLabel: emp.contact ? `Phone: ${emp.contact}` : (emp.email || ""),
-            badge: emp.designation || emp.role || "",
-        }));
-    }, [employees]);
-
-    // Month Navigation Handlers
-    const handlePrevMonth = () => {
-        if (currentMonth === 0) {
-            setCurrentMonth(11);
-            setCurrentYear((prev) => prev - 1);
-        } else {
-            setCurrentMonth((prev) => prev - 1);
-        }
+    const handleRefresh = () => {
+        setIsRefreshing(true);
+        setReloadToken((n) => n + 1);
     };
 
-    const handleNextMonth = () => {
-        if (currentMonth === 11) {
-            setCurrentMonth(0);
-            setCurrentYear((prev) => prev + 1);
-        } else {
-            setCurrentMonth((prev) => prev + 1);
-        }
+    // ---- Navigation -------------------------------------------------------------------------
+
+    const goToMonth = (delta) => {
+        const target = new Date(year, monthIndex + delta, 1);
+        const y = target.getFullYear();
+        const m = target.getMonth();
+        const isCurrent = y === today.year && m === today.monthIndex;
+        setSelectedDate(isCurrent ? todayStr : toDateStr(y, m, lastDayOf(y, m)));
     };
 
-    // Reset all dates to today / current month
-    const handleResetToCurrentMonth = () => {
-        const now = new Date();
-        setCurrentYear(now.getFullYear());
-        setCurrentMonth(now.getMonth());
-        if (gridRef.current?.setQuickFilter) {
-            gridRef.current.setQuickFilter("");
-        }
-        toast.info("Reset to current month & today");
-    };
+    // ---- Marking ------------------------------------------------------------------------------
 
-    // Aggregate monthly statistics
-    const stats = useMemo(() => {
-        let totalFullDays = 0;
-        let totalHalfDays = 0;
-        let totalAbsentDays = 0;
-        const totalEmployees = attendanceData.length;
+    const setSaving = (empId, saving) =>
+        setSavingIds((prev) => {
+            const next = new Set(prev);
+            if (saving) next.add(empId);
+            else next.delete(empId);
+            return next;
+        });
 
-        const todayDayNum = today.getDate();
-        const isCurrentMonthView = today.getFullYear() === currentYear && today.getMonth() === currentMonth;
-        let presentTodayCount = 0;
+    /** Optimistic: shows the new status at once, reverts to `prevCode` if the API call fails. */
+    const markStatus = useCallback(
+        async (empId, dateStr, code, prevCode, { silent = false } = {}) => {
+            const dayIndex = parseDateStr(dateStr).day - 1;
+            const apply = (value) =>
+                setMonthData((prev) => ({
+                    ...prev,
+                    rows: prev.rows.map((emp) => (emp._id === empId ? withDayStatus(emp, dayIndex, value) : emp)),
+                }));
 
-        attendanceData.forEach((emp) => {
-            totalFullDays += emp.fullDay || 0;
-            totalHalfDays += emp.halfDays || 0;
-            const absent = (monthDays.length) - (emp.fullDay || 0) - (emp.halfDays || 0);
-            totalAbsentDays += Math.max(0, absent);
-
-            if (isCurrentMonthView && emp.attendance && emp.attendance[todayDayNum - 1]) {
-                const todayStatus = emp.attendance[todayDayNum - 1];
-                if (todayStatus === "FD" || todayStatus === "HD") {
-                    presentTodayCount++;
+            apply(code);
+            setSaving(empId, true);
+            try {
+                await attendanceService.markAttendance({ empId, date: dateStr, status: STATUS[code].api });
+                return true;
+            } catch (err) {
+                apply(prevCode);
+                if (!silent) {
+                    const { title, message } = errorFormatter(err);
+                    toast.error(title || "Could not update attendance", { description: message });
                 }
+                return false;
+            } finally {
+                setSaving(empId, false);
             }
-        });
+        },
+        [],
+    );
 
-        return {
-            totalEmployees,
-            totalFullDays,
-            totalHalfDays,
-            totalAbsentDays,
-            presentTodayCount,
+    const selectedIndex = parseDateStr(selectedDate).day - 1;
+    const notPresent = employees.filter((emp) => codeOf(emp.attendance?.[selectedIndex]) === "A");
+
+    const handleMarkAllPresent = async () => {
+        setConfirmBulk(false);
+        setIsBulkSaving(true);
+        const queue = [...notPresent];
+        let saved = 0;
+        let failed = 0;
+        const worker = async () => {
+            while (queue.length) {
+                const emp = queue.shift();
+                (await markStatus(emp._id, selectedDate, "FD", "A", { silent: true })) ? saved++ : failed++;
+            }
         };
-    }, [attendanceData, monthDays.length, currentYear, currentMonth, today]);
+        await Promise.all(Array.from({ length: BULK_CONCURRENCY }, worker));
+        setIsBulkSaving(false);
 
-    // Open mark dialog for specific cell/employee
-    const handleOpenCellMark = useCallback((empId, dateStr, currentStatus) => {
-        let status = "Full Day";
-        if (currentStatus === "HD") {
-            status = "Half Day";
-        } else if (currentStatus === "Absent" || currentStatus === "A") {
-            status = "Absent";
-        }
-
-        setMarkForm({
-            empId: empId || "",
-            date: dateStr,
-            status,
-        });
-        setIsMarkDialogOpen(true);
-    }, []);
-
-    // Handle single mark/update attendance modal submission
-    const handleMarkSubmit = async (e) => {
-        e?.preventDefault();
-        if (!markForm.empId) {
-            toast.error("Please select an employee");
-            return;
-        }
-        if (!markForm.date) {
-            toast.error("Please select a valid date");
-            return;
-        }
-
-        setIsSubmittingMark(true);
-        try {
-            await attendanceService.markAttendance({
-                empId: markForm.empId,
-                date: markForm.date,
-                status: markForm.status,
-            });
-
-            const empName = employees.find((e) => (e._id || e.id) === markForm.empId)?.name || "Employee";
-            toast.success("Attendance Updated", {
-                description: `${empName} marked as ${markForm.status} for ${markForm.date}.`,
-                style: { color: "#16a34a" },
-            });
-
-            setIsMarkDialogOpen(false);
-            fetchAttendance();
-        } catch (err) {
-            const { title, message } = errorFormatter(err);
-            toast.error(title, { description: message });
-        } finally {
-            setIsSubmittingMark(false);
+        if (failed === 0) {
+            toast.success("Attendance marked", { description: `${saved} employee${saved === 1 ? "" : "s"} marked Full Day for ${formatDayLabel(selectedDate)}.` });
+        } else {
+            toast.error("Some entries were not saved", { description: `${saved} marked, ${failed} failed. Please try those again.` });
         }
     };
 
-    // Transform attendance data into row objects for AG Grid
-    const rowData = useMemo(() => {
-        return attendanceData.map((emp) => {
-            const row = {
-                _id: emp._id,
-                name: emp.name || "-",
-                fullDay: emp.fullDay || 0,
-                halfDays: emp.halfDays || 0,
-                absent: Math.max(0, monthDays.length - (emp.fullDay || 0) - (emp.halfDays || 0)),
-                totalPresent: (emp.fullDay || 0) + (emp.halfDays || 0) * 0.5,
-            };
+    const openCell = useCallback((target) => setCellTarget(target), []);
 
-            monthDays.forEach((d, idx) => {
-                row[`day_${d.day}`] = emp.attendance?.[idx] || "-";
-            });
+    // ---- KPIs (selected date + month to date) -----------------------------------------------
 
-            return row;
+    const stats = useMemo(() => {
+        let full = 0;
+        let half = 0;
+        let payable = 0;
+        employees.forEach((emp) => {
+            const code = codeOf(emp.attendance?.[selectedIndex]);
+            if (code === "FD") full++;
+            if (code === "HD") half++;
+            payable += summarize(emp.attendance, monthDays).payableDays;
         });
-    }, [attendanceData, monthDays]);
+        const staff = employees.length;
+        const possible = staff * workingDays;
+        return {
+            staff,
+            full,
+            half,
+            present: full + half,
+            absent: staff - full - half,
+            payable,
+            // Sunday work can push this over 100%; cap it for display
+            rate: possible > 0 ? Math.min(100, Math.round((payable / possible) * 100)) : 0,
+        };
+    }, [employees, selectedIndex, monthDays, workingDays]);
 
-    // Build AG Grid column definitions
-    const columnDefs = useMemo(() => {
-        const cols = [
-            // Row Serial Number (sticky pinned left)
-            {
-                headerName: "#",
-                valueGetter: (params) => (params.node ? params.node.rowIndex + 1 + "." : ""),
-                width: 50,
-                minWidth: 48,
-                maxWidth: 55,
-                pinned: "left",
-                sortable: false,
-                filter: false,
-                suppressHeaderMenuButton: true,
-                suppressHeaderFilterButton: true,
-                suppressMovable: true,
-                menuTabs: [],
-                cellClass: "font-mono text-xs text-muted-foreground",
-                headerClass: "text-center flex items-center justify-center font-bold text-xs border-r border-border/50",
-            },
+    const selectedIsSunday = monthDays[selectedIndex]?.isSunday;
+    // Two KPI cards per row on phones: drop the icon tile there so the text has room
+    const kpiClass = "max-sm:p-3.5 max-sm:[&>div:last-child]:hidden";
 
-            // Employee Name (sticky pinned left)
-            {
-                headerName: "Employee Name",
-                field: "name",
-                minWidth: 190,
-                width: 220,
-                pinned: "left",
-                sortable: true,
-                filter: false,
-                headerClass: "font-bold text-xs border-r border-border/80 px-3",
-                cellClass: "font-semibold text-foreground",
-            },
-        ];
+    const dayShort = selectedDate === todayStr ? "today" : formatDayLabel(selectedDate).replace(/^\w+, /, "").replace(/ \d{4}$/, "");
 
-        // Day Columns 1 to 28/29/30/31 with 2-row custom header & badge renderers
-        monthDays.forEach((d) => {
-            cols.push({
-                headerComponent: () => <CustomDayHeader day={d.day} dayName={d.dayName} isWeekend={d.isWeekend} />,
-                headerTooltip: `${d.day} ${MONTHS[currentMonth]} ${currentYear} (${d.dayName}) - Click to mark`,
-                field: `day_${d.day}`,
-                width: 48,
-                minWidth: 44,
-                maxWidth: 52,
-                sortable: false,
-                filter: false,
-                resizable: false,
-                suppressHeaderMenuButton: true,
-                suppressHeaderFilterButton: true,
-                suppressMovable: true,
-                menuTabs: [],
-                headerClass: `text-center !px-0 flex items-center justify-center border-r border-border/30 ${d.isWeekend ? "bg-rose-500/5 dark:bg-rose-500/10" : ""
-                    }`,
-                cellClass: `text-center flex items-center justify-center !p-0 cursor-pointer hover:bg-emerald-500/15 transition-colors border-r border-border/30 ${d.isWeekend ? "bg-rose-500/[0.03] dark:bg-rose-500/[0.05]" : ""
-                    }`,
-                cellRenderer: (params) => {
-                    const val = params.value;
-                    if (val === "FD") {
-                        return (
-                            <span className="inline-flex items-center justify-center w-7 h-6 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold text-[10px] leading-none select-none border border-emerald-500/25 transition-transform hover:scale-110 shadow-2xs">
-                                FD
-                            </span>
-                        );
-                    }
-                    if (val === "HD") {
-                        return (
-                            <span className="inline-flex items-center justify-center w-7 h-6 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold text-[10px] leading-none select-none border border-amber-500/25 transition-transform hover:scale-110 shadow-2xs">
-                                HD
-                            </span>
-                        );
-                    }
-                    if (val === "A" || val === "Absent") {
-                        return (
-                            <span className="inline-flex items-center justify-center w-7 h-6 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold text-[10px] leading-none select-none border border-rose-500/25 transition-transform hover:scale-110 shadow-2xs">
-                                A
-                            </span>
-                        );
-                    }
-                    return (
-                        <span className="inline-flex items-center justify-center w-6 h-6 rounded text-muted-foreground/30 hover:text-emerald-500 text-xs font-bold leading-none select-none transition-colors">
-                            -
-                        </span>
-                    );
-                },
-                onCellClicked: (params) => {
-                    handleOpenCellMark(params.data._id, d.dateStr, params.value);
-                },
-            });
-        });
+    // ---- Export -------------------------------------------------------------------------------
 
-        // Summary Columns (FD, HD, Absent, Total)
-        cols.push(
-            {
-                headerName: "FD",
-                headerTooltip: "Total Full Days",
-                field: "fullDay",
-                width: 54,
-                minWidth: 48,
-                maxWidth: 62,
-                sortable: true,
-                filter: false,
-                suppressHeaderMenuButton: true,
-                suppressHeaderFilterButton: true,
-                menuTabs: [],
-                cellClass: "font-bold text-emerald-600 dark:text-emerald-400 text-center flex items-center justify-center bg-emerald-500/[0.04] !px-1 border-l border-border/60",
-                headerClass: "text-emerald-600 dark:text-emerald-400 font-bold text-center !px-1 border-l border-border/60 text-xs",
-            },
-            {
-                headerName: "HD",
-                headerTooltip: "Total Half Days",
-                field: "halfDays",
-                width: 54,
-                minWidth: 48,
-                maxWidth: 62,
-                sortable: true,
-                filter: false,
-                suppressHeaderMenuButton: true,
-                suppressHeaderFilterButton: true,
-                menuTabs: [],
-                cellClass: "font-bold text-amber-600 dark:text-amber-400 text-center flex items-center justify-center bg-amber-500/[0.04] !px-1 border-r border-border/30",
-                headerClass: "text-amber-600 dark:text-amber-400 font-bold text-center !px-1 border-r border-border/30 text-xs",
-            },
-            {
-                headerName: "Absent",
-                headerTooltip: "Total Absent Days",
-                field: "absent",
-                width: 64,
-                minWidth: 56,
-                maxWidth: 72,
-                sortable: true,
-                filter: false,
-                suppressHeaderMenuButton: true,
-                suppressHeaderFilterButton: true,
-                menuTabs: [],
-                cellClass: "font-bold text-rose-600 dark:text-rose-400 text-center flex items-center justify-center bg-rose-500/[0.04] !px-1 border-r border-border/30",
-                headerClass: "text-rose-600 dark:text-rose-400 font-bold text-center !px-1 border-r border-border/30 text-xs",
-            },
-            {
-                headerName: "Total",
-                headerTooltip: "Total Present Units (FD + 0.5 * HD)",
-                field: "totalPresent",
-                width: 64,
-                minWidth: 56,
-                maxWidth: 75,
-                sortable: true,
-                filter: false,
-                suppressHeaderMenuButton: true,
-                suppressHeaderFilterButton: true,
-                menuTabs: [],
-                cellClass: "font-bold text-foreground text-center flex items-center justify-center bg-muted/30 !px-1 border-r border-border/60",
-                headerClass: "text-foreground font-bold text-center !px-1 border-r border-border/60 text-xs",
-            }
-        );
-
-        return cols;
-    }, [monthDays, currentMonth, currentYear, handleOpenCellMark]);
-
-    // Export Monthly Attendance Sheet to Excel
-    const handleExportMonthlyExcel = async () => {
-        // Exactly what the table shows: search, column filters and sort
-        const visibleAttendance = gridRef.current?.getVisibleRows?.() ?? attendanceData;
-        if (visibleAttendance.length === 0) {
+    const handleExport = async () => {
+        const visible = gridRef.current?.getVisibleRows?.() ?? employees;
+        if (visible.length === 0) {
             toast.error("No attendance records to export");
             return;
         }
-
         setIsExporting(true);
         try {
-            const monthName = MONTHS[currentMonth];
-            const fileName = `Attendance_${monthName}_${currentYear}`;
-            const dayTone = (value) =>
-                value === "FD" ? "success" : value === "HD" ? "warning" : value === "A" ? "danger" : undefined;
-
+            const fileName = `Attendance_${MONTHS[monthIndex]}_${year}`;
             const columns = [
                 { header: "#", key: "srNo", type: "index" },
                 { header: "Employee Name", key: "name" },
-            ];
-
-            monthDays.forEach((d) => {
-                columns.push({
-                    header: `${d.day} ${String(d.dayName).slice(0, 2)}`,
+                ...monthDays.map((d) => ({
+                    header: `${d.day} ${d.dayName.slice(0, 2)}`,
                     key: `day_${d.day}`,
                     width: 6,
-                    tone: dayTone,
-                });
-            });
-
-            columns.push(
-                { header: "Full Days", key: "fullDay", type: "integer", total: true },
+                    tone: (v) => (v === "FD" ? "success" : v === "HD" ? "warning" : v === "A" ? "danger" : undefined),
+                })),
+                { header: "Full Days", key: "fullDays", type: "integer", total: true },
                 { header: "Half Days", key: "halfDays", type: "integer", total: true },
                 { header: "Absent", key: "absent", type: "integer", total: true },
-                { header: "Days Present", key: "totalPresent", type: "number", total: true }
-            );
-
-            const rows = visibleAttendance.map((emp, index) => {
-                const row = {
-                    srNo: index + 1,
-                    name: emp.name || "-",
-                    fullDay: emp.fullDay || 0,
-                    halfDays: emp.halfDays || 0,
-                    absent: Math.max(0, monthDays.length - (emp.fullDay || 0) - (emp.halfDays || 0)),
-                    totalPresent: (emp.fullDay || 0) + (emp.halfDays || 0) * 0.5,
-                };
-
-                monthDays.forEach((d, idx) => {
-                    const status = emp.attendance?.[idx];
-                    row[`day_${d.day}`] = ["FD", "HD", "A"].includes(status) ? status : "";
+                { header: "Payable Days", key: "payableDays", type: "number", total: true },
+            ];
+            const rows = visible.map((emp, i) => {
+                const row = { srNo: i + 1, name: emp.name || "-", ...summarize(emp.attendance, monthDays) };
+                monthDays.forEach((d) => {
+                    const value = emp.attendance?.[d.index];
+                    row[`day_${d.day}`] = d.isFuture ? "" : isOff(d, value) ? "Off" : codeOf(value);
                 });
-
                 return row;
             });
-
             await exportToExcel({
                 columns,
                 data: rows,
-                sheetName: `${monthName} ${currentYear}`,
+                sheetName: monthLabel,
                 fileName,
-                title: `Attendance Register — ${monthName} ${currentYear}`,
+                title: `Attendance Register — ${monthLabel}`,
                 filters: [
-                    { label: "Month", value: `${monthName} ${currentYear}` },
-                    { label: "Legend", value: "FD = Full day, HD = Half day, A = Absent" },
+                    { label: "Month", value: monthLabel },
+                    { label: "Legend", value: "FD = Full day, HD = Half day, A = Absent, Off = Sunday (blank = future date)" },
                     { label: "Search", value: gridRef.current?.getSearchText?.() },
                 ],
             });
-
-            toast.success("Excel Export Ready", {
-                description: `Downloaded ${fileName}.xlsx`,
-                style: { color: "#16a34a" },
-            });
+            toast.success("Excel file exported", { description: `Downloaded ${fileName}.xlsx` });
         } catch (err) {
             console.error("Attendance Excel export failed:", err);
-            toast.error("Export Failed", {
-                description: "Unable to generate Excel file. Please try again.",
-            });
+            toast.error("Export failed", { description: "Unable to generate Excel file. Please try again." });
         } finally {
             setIsExporting(false);
         }
     };
 
+    // ---- Render -------------------------------------------------------------------------------
+
+    const monthSwitcher = (
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+            <div className="flex flex-1 items-center justify-between rounded-lg border border-border bg-card p-1 shadow-2xs sm:flex-none">
+                <button
+                    type="button"
+                    onClick={() => goToMonth(-1)}
+                    className="flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                    aria-label="Previous month"
+                >
+                    <HiOutlineChevronLeft className="size-4" />
+                </button>
+                <span className="min-w-32 px-2 text-center text-[13px] font-semibold text-foreground select-none">{monthLabel}</span>
+                <button
+                    type="button"
+                    onClick={() => goToMonth(1)}
+                    disabled={isCurrentMonth}
+                    className="flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                    aria-label="Next month"
+                >
+                    <HiOutlineChevronRight className="size-4" />
+                </button>
+            </div>
+            <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSelectedDate(todayStr)}
+                disabled={selectedDate === todayStr}
+                className="cursor-pointer"
+            >
+                Today
+            </Button>
+        </div>
+    );
+
     return (
         <div className="w-full space-y-4 pb-10">
             <PageHeader
-                title="Attendance Register"
-                badge={`${MONTHS[currentMonth]} ${currentYear}`}
-                description="Track daily presence, half days, and monthly attendance sheets."
-                actions={
-                <>
-                    <div className="flex items-center rounded-lg border border-border bg-card shadow-2xs p-1">
-                        <button
-                            type="button"
-                            onClick={handlePrevMonth}
-                            className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                            title="Previous Month"
-                        >
-                            <HiOutlineChevronLeft className="w-4 h-4" />
-                        </button>
-
-                        <div className="px-3 text-xs font-bold text-foreground tracking-wide select-none min-w-[120px] text-center">
-                            {MONTHS[currentMonth]} {currentYear}
-                        </div>
-
-                        <button
-                            type="button"
-                            onClick={handleNextMonth}
-                            className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                            title="Next Month"
-                        >
-                            <HiOutlineChevronRight className="w-4 h-4" />
-                        </button>
-                    </div>
-
-                    <Button
-                        type="button"
-                        variant="outline"
-                        onClick={handleResetToCurrentMonth}
-                        className="cursor-pointer"
-                        title="Reset to current month and today's date"
-                    >
-                        <HiOutlineArrowPath />
-                        <span>Reset</span>
-                    </Button>
-                </>
+                title="Attendance"
+                badge={monthLabel}
+                description="Mark daily attendance and review the monthly register used for payroll."
+                actions={monthSwitcher}
+                tabs={
+                    <PageTabs
+                        value={activeTab}
+                        onChange={setActiveTab}
+                        items={[
+                            { value: "daily", label: "Daily marking", icon: HiOutlineClipboardDocumentCheck },
+                            { value: "register", label: "Monthly register", icon: HiOutlineCalendarDays },
+                        ]}
+                    />
                 }
             />
 
-            <StatGrid>
+            <StatGrid className="grid-cols-2">
+                <StatCard className={kpiClass} label="Active Staff" value={stats.staff} caption="On the register" icon={HiOutlineUsers} />
                 <StatCard
-                    label="Total Staff"
-                    value={stats.totalEmployees}
-                    caption="Active employees"
-                    icon={HiOutlineUsers}
-                    tone="neutral"
-                />
-                <StatCard
-                    label="Present Today"
-                    value={stats.presentTodayCount}
-                    caption="Marked for today"
+                    className={kpiClass}
+                    label={`Present ${dayShort}`}
+                    value={stats.present}
+                    caption={`${stats.full} full day · ${stats.half} half day`}
                     icon={HiOutlineCheckBadge}
                     tone="success"
+                    highlight
                 />
                 <StatCard
-                    label="Month Full Days"
-                    value={stats.totalFullDays}
-                    caption="Full day shifts"
-                    icon={HiOutlineCheckCircle}
+                    className={kpiClass}
+                    label={`Absent ${dayShort}`}
+                    value={stats.absent}
+                    caption={selectedIsSunday ? "Sunday · weekly off" : "Not marked present"}
+                    icon={HiOutlineXCircle}
+                    tone={selectedIsSunday ? "neutral" : "danger"}
+                    highlight={!selectedIsSunday && stats.absent > 0}
+                />
+                <StatCard
+                    className={kpiClass}
+                    label="Month Attendance"
+                    value={`${stats.rate}%`}
+                    caption={`${stats.payable} / ${stats.staff * workingDays} working days`}
+                    icon={HiOutlineChartBar}
                     tone="info"
-                />
-                <StatCard
-                    label="Month Half Days"
-                    value={stats.totalHalfDays}
-                    caption="Half day shifts"
-                    icon={HiOutlineClock}
-                    tone="warning"
                 />
             </StatGrid>
 
-            {/* Row 3: AG Grid Attendance Table with Custom Headers and Crisp Rendering */}
-            <AgGridTable
-                ref={gridRef}
-                rowData={rowData}
-                columnDefs={columnDefs}
-                defaultColDef={{
-                    sortable: false,
-                    filter: false,
-                    resizable: false,
-                    suppressHeaderMenuButton: true,
-                    suppressHeaderFilterButton: true,
-                }}
-                isLoading={isLoading}
-                searchPlaceholder="Filter employee by name..."
-                enableSearch={true}
-                enableExport={false}
-                pagination={true}
-                pageSize={25}
-                pageSizeOptions={[15, 25, 50, 100]}
-                headerHeight={48}
-                rowHeight={40}
-                rowSelection="none"
-                suppressRowClickSelection={true}
-                suppressCellFocus={true}
-                height="calc(100vh - 290px)"
-                noRowsMessage="No attendance records found for this period."
-                toolbarActions={
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-                        {/* Row 1 on mobile: Refresh & Export Excel */}
-                        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={fetchAttendance}
-                                disabled={isLoading}
-                                className="h-9 px-3 gap-1.5 text-xs font-semibold cursor-pointer justify-center rounded-lg border-border/80 shadow-xs"
-                                title="Refresh Attendance Data"
-                            >
-                                <HiOutlineArrowPath className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
-                                <span>Refresh</span>
-                            </Button>
+            {activeTab === "daily" ? (
+                <DailyAttendance
+                    employees={employees}
+                    selectedDate={selectedDate}
+                    todayStr={todayStr}
+                    onDateChange={setSelectedDate}
+                    monthDays={monthDays}
+                    monthLabel={MONTHS[monthIndex].slice(0, 3)}
+                    onMark={(empId, dateStr, code) => {
+                        const emp = employees.find((e) => e._id === empId);
+                        markStatus(empId, dateStr, code, codeOf(emp?.attendance?.[parseDateStr(dateStr).day - 1]));
+                    }}
+                    savingIds={savingIds}
+                    onMarkAllPresent={() => setConfirmBulk(true)}
+                    isBulkSaving={isBulkSaving}
+                    isLoading={isLoading}
+                />
+            ) : (
+                <div className="space-y-3">
+                    <AttendanceRegister
+                        ref={gridRef}
+                        employees={employees}
+                        monthDays={monthDays}
+                        onCellClick={openCell}
+                        isMobile={isMobile}
+                        isLoading={isLoading}
+                        toolbarActions={
+                            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+                                <Button type="button" variant="outline" onClick={handleRefresh} disabled={isLoading} className="cursor-pointer">
+                                    <HiOutlineArrowPath className={cn("size-4", isLoading && "animate-spin")} />
+                                    <span>Refresh</span>
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={handleExport}
+                                    disabled={isExporting || employees.length === 0}
+                                    className="cursor-pointer"
+                                >
+                                    {isExporting ? <CgSpinner className="size-4 animate-spin" /> : <HiOutlineDocumentArrowDown className="size-4" />}
+                                    <span>Export Excel</span>
+                                </Button>
+                            </div>
+                        }
+                    />
 
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={handleExportMonthlyExcel}
-                                disabled={isExporting || attendanceData.length === 0}
-                                className="h-9 px-3 gap-1.5 text-xs font-semibold cursor-pointer justify-center rounded-lg border-border/80 shadow-xs"
-                                title="Export Monthly Attendance to Excel"
-                            >
-                                {isExporting ? (
-                                    <CgSpinner className="w-4 h-4 animate-spin text-primary" />
-                                ) : (
-                                    <HiOutlineDocumentArrowDown className="w-4 h-4 text-primary" />
-                                )}
-                                <span>Export Excel</span>
-                            </Button>
+                    <div className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                            {STATUS_ORDER.map((code) => (
+                                <span key={code} className="flex items-center gap-1.5">
+                                    <span className={cn("flex h-5 w-6 items-center justify-center rounded text-[10px] font-bold ring-1", STATUS[code].chip)}>
+                                        {code}
+                                    </span>
+                                    {STATUS[code].label}
+                                </span>
+                            ))}
+                            <span className="flex items-center gap-1.5">
+                                <span className="flex h-5 w-6 items-center justify-center">
+                                    <span className="h-0.5 w-3 rounded-full bg-muted-foreground/40" />
+                                </span>
+                                Sunday off
+                            </span>
+                            <span className="flex items-center gap-1.5">
+                                <span className="flex h-5 w-6 items-center justify-center">
+                                    <span className="size-1 rounded-full bg-muted-foreground/40" />
+                                </span>
+                                Future date
+                            </span>
                         </div>
-
-                        {/* Row 2 on mobile: Mark Attendance takes full width */}
-                        <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => {
-                                setMarkForm({
-                                    empId: employees[0]?._id || employees[0]?.id || "",
-                                    date: todayStr,
-                                    status: "Full Day",
-                                });
-                                setIsMarkDialogOpen(true);
-                            }}
-                            className="h-9 px-4 gap-1.5 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs cursor-pointer active:scale-98 w-full sm:w-auto justify-center rounded-lg"
-                        >
-                            <HiOutlinePlus className="w-4 h-4" />
-                            <span>Mark Attendance</span>
-                        </Button>
+                        <span>Tap a day to change it. Payable = full days + ½ × half days.</span>
                     </div>
-                }
+                </div>
+            )}
+
+            <MarkDayDialog
+                target={cellTarget}
+                onClose={() => setCellTarget(null)}
+                onSelect={(code) => {
+                    markStatus(cellTarget.empId, cellTarget.dateStr, code, cellTarget.code);
+                    setCellTarget(null);
+                }}
             />
 
-            {/* Matrix Legend */}
-            <div className="flex items-center justify-between p-3 rounded-xl border border-border/80 bg-card text-xs text-muted-foreground flex-wrap gap-3 shadow-2xs">
-                <div className="flex items-center gap-4 flex-wrap">
-                    <span className="font-semibold text-foreground text-[11px]">Legend:</span>
-                    <div className="flex items-center gap-1.5">
-                        <span className="w-6 h-5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-[10px] flex items-center justify-center border border-emerald-500/25">FD</span>
-                        <span>Full Day (1.0)</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                        <span className="w-6 h-5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 font-bold text-[10px] flex items-center justify-center border border-amber-500/25">HD</span>
-                        <span>Half Day (0.5)</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                        <span className="w-6 h-5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-400 font-bold text-[10px] flex items-center justify-center border border-rose-500/25">A</span>
-                        <span>Absent (0.0)</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                        <span className="w-6 h-5 rounded text-muted-foreground/40 text-[11px] font-bold flex items-center justify-center">-</span>
-                        <span>Unmarked / Off</span>
-                    </div>
-                </div>
-                <div className="text-[11px] text-muted-foreground italic">
-                    Click any day cell in the table to mark or update employee attendance.
-                </div>
-            </div>
-
-            {/* Mark / Update Attendance Modal / Dialog */}
-            <Dialog open={isMarkDialogOpen} onOpenChange={setIsMarkDialogOpen}>
-                <DialogContent className="w-[95vw] sm:max-w-md">
-                    <DialogHeader>
-                        <DialogTitle>Mark / Update Attendance</DialogTitle>
-                        <DialogDescription>
-                            Select an employee to record, change status, or unmark attendance.
-                        </DialogDescription>
-                    </DialogHeader>
-
-                    <form onSubmit={handleMarkSubmit} className="space-y-4 py-2">
-                        {/* Searchable Select Employee */}
-                        <div>
-                            <FormLabel required>
-                                Select Employee
-                            </FormLabel>
-                            <SearchableSelect
-                                options={employeeOptions}
-                                value={markForm.empId}
-                                onChange={(val) => setMarkForm((prev) => ({ ...prev, empId: val }))}
-                                placeholder="Search employee by name or phone..."
-                                searchPlaceholder="Type name or phone number..."
-                                emptyText="No employees found matching search."
-                            />
-                        </div>
-
-                        {/* Date Picker */}
-                        <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                                <FormLabel htmlFor="attendanceDate" required className="mb-0">
-                                    Attendance Date
-                                </FormLabel>
-                                <button
-                                    type="button"
-                                    onClick={() => setMarkForm((prev) => ({ ...prev, date: todayStr }))}
-                                    className="cursor-pointer text-xs font-semibold text-primary hover:underline"
-                                >
-                                    Set Today
-                                </button>
-                            </div>
-                            <Input
-                                id="attendanceDate"
-                                type="date"
-                                required
-                                value={markForm.date}
-                                onChange={(e) => setMarkForm((prev) => ({ ...prev, date: e.target.value }))}
-                            />
-                        </div>
-
-                        {/* Attendance Status (Full Day, Half Day, Absent, Unmark) */}
-                        <div>
-                            <FormLabel required>
-                                Attendance Status
-                            </FormLabel>
-                            <Select
-                                value={markForm.status}
-                                onValueChange={(val) => setMarkForm((prev) => ({ ...prev, status: val }))}
-                            >
-                                <SelectTrigger className="w-full">
-                                    <SelectValue placeholder="Select Status" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="Full Day">
-                                        <div className="flex items-center gap-2">
-                                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                                            <span className="font-semibold text-emerald-600 dark:text-emerald-400">Full Day</span>
-                                            <span className="text-xs text-muted-foreground">(FD - 1.0)</span>
-                                        </div>
-                                    </SelectItem>
-                                    <SelectItem value="Half Day">
-                                        <div className="flex items-center gap-2">
-                                            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                                            <span className="font-semibold text-amber-600 dark:text-amber-400">Half Day</span>
-                                            <span className="text-xs text-muted-foreground">(HD - 0.5)</span>
-                                        </div>
-                                    </SelectItem>
-                                    <SelectItem value="Absent">
-                                        <div className="flex items-center gap-2">
-                                            <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-                                            <span className="font-semibold text-rose-600 dark:text-rose-400">Absent</span>
-                                            <span className="text-xs text-muted-foreground">(A - Off)</span>
-                                        </div>
-                                    </SelectItem>
-                                    <SelectItem value="Unmark">
-                                        <div className="flex items-center gap-2">
-                                            <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
-                                            <span className="font-semibold text-slate-500">Unmark</span>
-                                            <span className="text-xs text-muted-foreground">(Clear record)</span>
-                                        </div>
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-
-                        <DialogFooter className="pt-3 gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setIsMarkDialogOpen(false)}
-                                className="cursor-pointer px-4"
-                            >
-                                Cancel
-                            </Button>
-                            <Button type="submit" disabled={isSubmittingMark} className="cursor-pointer px-4">
-                                {isSubmittingMark ? (
-                                    <>
-                                        <CgSpinner className="size-4 animate-spin" />
-                                        <span>Saving...</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <HiOutlineCheck className="size-4" />
-                                        <span>Save Changes</span>
-                                    </>
-                                )}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
+            <AlertDialog open={confirmBulk} onOpenChange={setConfirmBulk}>
+                <AlertDialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-md">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Mark {notPresent.length} employees present?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            Everyone not yet marked present on {formatDayLabel(selectedDate, { weekday: "long" })} will be set to Full Day.
+                            You can change individual entries afterwards.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleMarkAllPresent} className="cursor-pointer">
+                            Mark Full Day
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 };

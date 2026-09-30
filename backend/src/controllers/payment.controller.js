@@ -65,9 +65,11 @@ export const getPendingSalaryEmployees = async (req, res) => {
         const paidEmpIds = existingPayments.map((p) => p.empId.toString());
 
         // Get all active, non-deleted employees who are NOT in paidEmpIds
+        // (Cleaners are paid as a team from Scrap Cleaning, not through payroll)
         const activeEmployees = await Employee.find({
             isActive: true,
             isDelete: false,
+            employeeType: { $ne: "Cleaner" },
             _id: { $nin: paidEmpIds },
         }).lean();
 
@@ -133,7 +135,7 @@ export const getPaidSalaryEmployees = async (req, res) => {
         const { paymentMonth } = monthInfo;
 
         const paidPayments = await Payment.find({ paymentMonth })
-            .populate("empId", "name contact adharNo panNo gender qualification perDay advancedAmount")
+            .populate("empId", "employeeCode name contact adharNo panNo gender qualification perDay advancedAmount")
             .populate("createdBy", "name email role")
             .populate("transactionId")
             .sort({ createdAt: -1 })
@@ -253,7 +255,8 @@ export const addPayment = async (req, res) => {
         }
 
         // DEF-002: Actual advance deducted cannot exceed standing advance on employee profile
-        advanceDeducted = Math.min(Number(employee.advancedAmount || 0), requestedAdvance, grossSalary);
+        const advanceBalanceBefore = Number(Number(employee.advancedAmount || 0).toFixed(2));
+        advanceDeducted = Math.min(advanceBalanceBefore, requestedAdvance, grossSalary);
         finalNetPayable = Number(Number(netPayableAmount ?? expectedNet).toFixed(2));
 
         // 1. Deduct advance from employee profile if advance was applied
@@ -293,8 +296,12 @@ export const addPayment = async (req, res) => {
             paymentMonth,
             empId,
             totalPayableDays: submittedDays,
+            fullDays: actualFullDays,
+            halfDays: actualHalfDays,
             perDay: submittedRate,
+            grossSalary,
             advancedAmount: advanceDeducted,
+            advanceBalanceBefore,
             netPayableAmount: finalNetPayable,
             paymentMode,
             transactionId: createdTransaction?._id || null,
@@ -302,7 +309,7 @@ export const addPayment = async (req, res) => {
         });
 
         await createdPayment.populate([
-            { path: "empId", select: "name contact adharNo panNo gender qualification perDay advancedAmount" },
+            { path: "empId", select: "employeeCode name contact adharNo panNo gender qualification perDay advancedAmount" },
             { path: "createdBy", select: "name email role" },
             { path: "transactionId" },
         ]);
@@ -371,7 +378,7 @@ export const getPayments = async (req, res) => {
         }
 
         const payments = await Payment.find(query)
-            .populate("empId", "name contact adharNo panNo gender qualification perDay advancedAmount")
+            .populate("empId", "employeeCode name contact adharNo panNo gender qualification perDay advancedAmount")
             .populate("createdBy", "name email role")
             .populate("transactionId")
             .sort({ date: -1, createdAt: -1 })
@@ -399,7 +406,7 @@ export const getPayment = async (req, res) => {
         }
 
         const payment = await Payment.findById(paymentId)
-            .populate("empId", "name contact adharNo panNo gender qualification perDay advancedAmount")
+            .populate("empId", "employeeCode name contact adharNo panNo gender qualification perDay advancedAmount")
             .populate("createdBy", "name email role")
             .populate("transactionId")
             .lean();
@@ -654,9 +661,12 @@ export const updatePayment = async (req, res) => {
         existingPayment.paymentMonth = targetPaymentMonth;
         existingPayment.empId = targetEmpId;
         existingPayment.totalPayableDays = submittedDays;
+        existingPayment.fullDays = actualFullDays;
+        existingPayment.halfDays = actualHalfDays;
         existingPayment.perDay = submittedRate;
         existingPayment.grossSalary = newGrossSalary;
         existingPayment.advancedAmount = newDeductedAdvance;
+        existingPayment.advanceBalanceBefore = availableAdvance;
         existingPayment.netPayableAmount = newFinalNetPayable;
         existingPayment.paymentMode = paymentMode;
         existingPayment.transactionId = updatedTransactionId;
@@ -665,7 +675,7 @@ export const updatePayment = async (req, res) => {
         await existingPayment.save();
 
         await existingPayment.populate([
-            { path: "empId", select: "name contact adharNo panNo gender qualification perDay advancedAmount" },
+            { path: "empId", select: "employeeCode name contact adharNo panNo gender qualification perDay advancedAmount" },
             { path: "createdBy", select: "name email role" },
             { path: "transactionId" },
         ]);

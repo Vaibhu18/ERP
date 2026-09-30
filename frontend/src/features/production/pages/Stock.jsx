@@ -119,10 +119,10 @@ export const StockPage = () => {
                 ],
             });
 
-            toast.success("Excel Export Ready", { description: `${rows.length} stock records exported.` });
+            toast.success("Excel file exported", { description: `${rows.length} stock records exported.` });
         } catch (err) {
             console.error("Stock export error:", err);
-            toast.error("Export Failed", { description: "Unable to generate Excel file." });
+            toast.error("Export failed", { description: "Unable to generate Excel file." });
         } finally {
             setIsExporting(false);
         }

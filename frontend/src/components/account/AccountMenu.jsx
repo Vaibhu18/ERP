@@ -42,7 +42,7 @@ export const AccountMenuContent = ({ className, ...props }) => {
     const handleLogout = async () => {
         try {
             await logout();
-            toast.success("Signed out successfully");
+            toast.success("Signed out");
         } catch {
             // Session may already be gone; send the user to login regardless
         }
@@ -81,7 +81,7 @@ export const AccountMenuContent = ({ className, ...props }) => {
                                 }}
                                 className={cn(
                                     "h-6.5 w-7.5 cursor-pointer justify-center rounded-md p-0 text-muted-foreground",
-                                    selected && "bg-background text-foreground shadow-xs focus:bg-background",
+                                    selected && "bg-background text-foreground shadow-xs focus:bg-background dark:bg-muted dark:focus:bg-muted",
                                 )}
                             >
                                 <Icon className="size-3.75" strokeWidth={1.75} />

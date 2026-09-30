@@ -40,7 +40,7 @@ import { paymentService } from "../payroll.service";
 import { SalarySlipModal } from "../components/SalarySlipModal";
 import { PaySalaryModal } from "../components/PaySalaryModal";
 import { EditPaymentModal } from "../components/EditPaymentModal";
-import { generateSalarySlipPdf, formatMonthLabel } from "../utils/salarySlipPdf";
+import { downloadSalarySlip, formatMonthLabel } from "../utils/salarySlip";
 import { exportToExcel } from "@/utils/excelExport";
 import { errorFormatter } from "@/utils/errorFormatter";
 import { MONTHS_LIST, getYearOptions } from "@/utils/dateUtils";
@@ -93,9 +93,8 @@ export const PayrollPage = () => {
             setPaidPayments(paidList);
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title || "Failed to Load Payroll", {
+            toast.error(title || "Failed to load payroll", {
                 description: message,
-                style: { color: "#dc2626" },
             });
         } finally {
             setIsLoading(false);
@@ -123,9 +122,8 @@ export const PayrollPage = () => {
             } catch (err) {
                 if (!isCancelled) {
                     const { title, message } = errorFormatter(err);
-                    toast.error(title || "Failed to Load Payroll", {
+                    toast.error(title || "Failed to load payroll", {
                         description: message,
-                        style: { color: "#dc2626" },
                     });
                 }
             } finally {
@@ -213,18 +211,16 @@ export const PayrollPage = () => {
         fetchPayrollData(activePaymentMonth);
     }, [fetchPayrollData, activePaymentMonth]);
 
-    const handleDownloadPdf = useCallback((payment) => {
+    const handleDownloadPdf = useCallback(async (payment) => {
         try {
-            generateSalarySlipPdf(payment);
-            toast.success("Salary Slip Generated", {
+            await downloadSalarySlip(payment);
+            toast.success("Salary slip generated", {
                 description: `PDF payslip for ${payment.empId?.name || "Employee"} downloaded.`,
-                style: { color: "#16a34a" },
             });
         } catch (err) {
             console.error("PDF generation failed:", err);
-            toast.error("PDF Download Failed", {
+            toast.error("PDF download failed", {
                 description: "Could not render salary slip document.",
-                style: { color: "#dc2626" },
             });
         }
     }, []);
@@ -236,18 +232,16 @@ export const PayrollPage = () => {
             const paymentId = deletePaymentTarget._id || deletePaymentTarget.id;
             await paymentService.deletePayment(paymentId);
 
-            toast.success("Payment Reverted Successfully", {
+            toast.success("Payment reverted", {
                 description: `Salary record deleted. Funds refunded to ledger and employee moved to Pending.`,
-                style: { color: "#16a34a" },
             });
 
             setDeletePaymentTarget(null);
             fetchPayrollData(activePaymentMonth);
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title || "Delete Failed", {
+            toast.error(title || "Delete failed", {
                 description: message,
-                style: { color: "#dc2626" },
             });
         } finally {
             setIsDeleting(false);
@@ -397,14 +391,11 @@ export const PayrollPage = () => {
                 });
             }
 
-            toast.success("Excel File Exported Successfully!", {
-                style: { color: "#16a34a" },
-            });
+            toast.success("Excel file exported");
         } catch (err) {
             console.error("Excel export error:", err);
-            toast.error("Export Failed", {
+            toast.error("Export failed", {
                 description: err?.message || "Could not export payroll data.",
-                style: { color: "#dc2626" },
             });
         } finally {
             setIsExporting(false);
@@ -478,7 +469,7 @@ export const PayrollPage = () => {
                         <div className="flex flex-col justify-center leading-tight py-1">
                             <span className="font-bold text-foreground text-xs">{emp.name}</span>
                             <span className="text-[11px] text-muted-foreground mt-0.5">
-                                {emp.contact || "No Contact"} &bull; {emp.gender || "Employee"}
+                                {[emp.employeeCode, emp.contact || "No Contact"].filter(Boolean).join(" • ")}
                             </span>
                         </div>
                     );
@@ -632,7 +623,7 @@ export const PayrollPage = () => {
                         <div className="flex flex-col justify-center leading-tight py-1">
                             <span className="font-bold text-foreground text-xs">{emp.name || "Employee"}</span>
                             <span className="text-[11px] text-muted-foreground mt-0.5">
-                                {emp.contact || "N/A"} &bull; {emp.gender || "Employee"}
+                                {[emp.employeeCode, emp.contact || "N/A"].filter(Boolean).join(" • ")}
                             </span>
                         </div>
                     );

@@ -53,6 +53,12 @@ const sellItemSchema = new mongoose.Schema(
 
 const sellSchema = new mongoose.Schema(
     {
+        // Sale bill number, e.g. "SESB001" (see services/documentNumber.service.js)
+        billNo: {
+            type: String,
+            trim: true,
+        },
+
         date: {
             type: Date,
             required: [true, "Sale date is required."],
@@ -100,7 +106,7 @@ const sellSchema = new mongoose.Schema(
             type: String,
             required: [
                 function () {
-                    return this.isPaid === true;
+                    return Number(this.paidAmount) > 0 || (this.isPaid === true && !this.ledgerEntryId);
                 },
                 "Transaction mode is required.",
             ],
@@ -109,6 +115,21 @@ const sellSchema = new mongoose.Schema(
                 message:
                     "'{VALUE}' is not a valid transaction mode. Choose Cash, Online, or Cheque.",
             },
+        },
+
+        // Amount received on the sale bill itself (0 = fully on credit; more than the bill = advance)
+        paidAmount: {
+            type: Number,
+            min: [0, "Paid amount cannot be negative."],
+            default: 0,
+        },
+
+        // Party-ledger posting of this bill (bill-wise settlement); null for bills recorded before the ledger
+        ledgerEntryId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "LedgerEntry",
+            default: null,
+            index: true,
         },
 
         remark: {
@@ -188,6 +209,9 @@ sellSchema.pre("validate", function () {
 
 sellSchema.index({ custId: 1, date: -1 });
 sellSchema.index({ date: -1 });
+
+// Unique once assigned (older records get a number from the startup backfill)
+sellSchema.index({ billNo: 1 }, { unique: true, partialFilterExpression: { billNo: { $type: "string" } } });
 
 const Sell = mongoose.models.Sell || mongoose.model("Sell", sellSchema);
 

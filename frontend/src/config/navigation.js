@@ -98,7 +98,15 @@ export const NAVIGATIONS = [
                     { title: "Add Transaction", path: "/accounts/add-transaction", hidden: true },
                 ],
             },
-            { title: "Expenses", path: "/expense", icon: Wallet },
+            {
+                title: "Expenses",
+                path: "/expense",
+                basePath: "/expense",
+                icon: Wallet,
+                children: [
+                    { title: "Add Expense", path: "/expense/add-expense", hidden: true },
+                ],
+            },
         ],
     },
 
@@ -129,6 +137,7 @@ export const CREATE_ACTIONS = [
         label: "Finance",
         items: [
             { title: "Transaction", path: "/accounts/add-transaction", icon: ArrowLeftRight, shortcut: "T" },
+            { title: "Expense", path: "/expense/add-expense", icon: Wallet, shortcut: "E" },
         ],
     },
     {

@@ -52,7 +52,12 @@ export const sellSchema = z.object({
         (val) => (val === "" || val === null || val === undefined ? 0 : val),
         decimalNumberSchema("Discount", 10, 2).default(0)
     ),
-    isPaid: booleanSchema("isPaid"),
+    // Amount received on the bill now: 0 = full credit, more than what is due = advance
+    paidAmount: z.preprocess(
+        (val) => (val === "" || val === null || val === undefined ? 0 : val),
+        decimalNumberSchema("Paid amount", 10, 2)
+    ),
+    isPaid: booleanSchema("isPaid").optional(),
     transactionMode: z.preprocess(
         (val) => (val === "" || val === null || val === undefined ? undefined : val),
         enumSchema("Transaction mode", PAYMENT_MODES).optional()
@@ -61,8 +66,8 @@ export const sellSchema = z.object({
         (val) => (val === "" || val === null || val === undefined ? undefined : val),
         sanitize(z.string().max(250, "Remark cannot exceed 250 characters.")).optional()
     ),
-}).refine((data) => !data.isPaid || !!data.transactionMode, {
-    message: "Transaction mode is required when bill is marked as paid",
+}).refine((data) => !(Number(data.paidAmount) > 0) || !!data.transactionMode, {
+    message: "Payment mode is required when an amount is received",
     path: ["transactionMode"],
 });
 

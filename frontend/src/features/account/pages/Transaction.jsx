@@ -8,13 +8,12 @@ import {
     HiOutlinePencilSquare,
     HiOutlineTrash,
     HiOutlineCheck,
-    HiOutlineXMark,
+    HiOutlineArrowLeft,
     HiOutlineArrowDownCircle,
     HiOutlineArrowUpCircle,
     HiOutlineCurrencyRupee,
     HiOutlineUser,
     HiOutlineBuildingOffice2,
-    HiOutlineInformationCircle,
     HiOutlineShieldExclamation,
     HiOutlineDocumentText,
     HiOutlineScale,
@@ -30,8 +29,9 @@ import StatCard, { StatGrid } from "@/components/page/StatCard";
 import { formatINR } from "@/utils/format";
 import PageHeader from "@/components/page/PageHeader";
 import PageTabs from "@/components/page/PageTabs";
-import { FormCard } from "@/components/form/FormLayout";
-import { FormLabel, FieldError } from "@/components/form/Field";
+import { FormHeader, FormSection, FormActions } from "@/components/form/FormLayout";
+import { FormLabel, FieldError, FieldHint } from "@/components/form/Field";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import {
     Select,
@@ -57,8 +57,44 @@ import { useCustomer } from "@/features/customer/customerContext";
 import { useAuth } from "@/features/auth/authContext";
 import { exportToExcel, describeDateRange } from "@/utils/excelExport";
 import { errorFormatter } from "@/utils/errorFormatter";
+import { lockMessage } from "@/utils/partyLedger";
 import { getLast30DaysRange, formatDateToISO } from "@/utils/dateUtils";
 import { PAYMENT_MODES, TRANSACTION_TYPES } from "@/validations/constants";
+
+// Credit / Debit toggle in the entry form; `active` is the selected-state colouring
+const TYPE_CHOICES = [
+    {
+        value: "Credit",
+        label: "Credit (Money IN)",
+        icon: HiOutlineArrowDownCircle,
+        active: "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+    },
+    {
+        value: "Debit",
+        label: "Debit (Money OUT)",
+        icon: HiOutlineArrowUpCircle,
+        active: "border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-400",
+    },
+];
+
+const emptyForm = (today) => ({
+    date: today,
+    custId: "",
+    transactionType: "Credit",
+    transactionMode: "Cash",
+    totalAmount: "",
+    remark: "",
+});
+
+// Form values for an existing transaction (edit mode)
+const transactionToForm = (tx, today) => ({
+    date: tx.date ? formatDateToISO(new Date(tx.date)) : today,
+    custId: tx.custId?._id || tx.custId || "",
+    transactionType: tx.transactionType || "Credit",
+    transactionMode: tx.transactionMode || tx.paymentMode || "Cash",
+    totalAmount: String(tx.totalAmount || ""),
+    remark: tx.remark || "",
+});
 
 export const Transaction = ({ defaultTab = "details" }) => {
     const navigate = useNavigate();
@@ -100,14 +136,7 @@ export const Transaction = ({ defaultTab = "details" }) => {
     const [deletingTx, setDeletingTx] = useState(null);
 
     // Form State
-    const [formData, setFormData] = useState({
-        date: todayStr,
-        custId: "",
-        transactionType: "Credit",
-        transactionMode: "Cash",
-        totalAmount: "",
-        remark: "",
-    });
+    const [formData, setFormData] = useState(() => emptyForm(todayStr));
     const [formErrors, setFormErrors] = useState({});
 
     // Parse URL search params if navigated from Collect/Pay buttons
@@ -131,16 +160,7 @@ export const Transaction = ({ defaultTab = "details" }) => {
     useEffect(() => {
         if (editingTransaction) {
             setActiveTab("add");
-            setFormData({
-                date: editingTransaction.date
-                    ? formatDateToISO(new Date(editingTransaction.date))
-                    : todayStr,
-                custId: editingTransaction.custId?._id || editingTransaction.custId || "",
-                transactionType: editingTransaction.transactionType || "Credit",
-                transactionMode: editingTransaction.transactionMode || editingTransaction.paymentMode || "Cash",
-                totalAmount: String(editingTransaction.totalAmount || ""),
-                remark: editingTransaction.remark || "",
-            });
+            setFormData(transactionToForm(editingTransaction, todayStr));
             setFormErrors({});
         }
     }, [editingTransaction, todayStr]);
@@ -160,7 +180,7 @@ export const Transaction = ({ defaultTab = "details" }) => {
             return {
                 value: c._id || c.id,
                 label: name,
-                subLabel: `${c.contact || ""} • ${dueText}`,
+                subLabel: [c.customerCode, c.contact, dueText].filter(Boolean).join(" • "),
                 badge: c.customerType,
                 raw: c,
             };
@@ -285,18 +305,23 @@ export const Transaction = ({ defaultTab = "details" }) => {
     // Cancel edit
     const handleCancelEdit = () => {
         setEditingTransaction(null);
-        setFormData({
-            date: todayStr,
-            custId: "",
-            transactionType: "Credit",
-            transactionMode: "Cash",
-            totalAmount: "",
-            remark: "",
-        });
+        setFormData(emptyForm(todayStr));
         setFormErrors({});
         setActiveTab("details");
         // Clear url params
         setSearchParams({});
+    };
+
+    // Reset: editing goes back to the saved values, a new entry is cleared (stays on the form)
+    const handleResetForm = () => {
+        setFormData(editingTransaction ? transactionToForm(editingTransaction, todayStr) : emptyForm(todayStr));
+        setFormErrors({});
+    };
+
+    // Set one field and clear its validation message
+    const updateField = (name, value) => {
+        setFormData((prev) => ({ ...prev, [name]: value }));
+        if (formErrors[name]) setFormErrors((prev) => ({ ...prev, [name]: undefined }));
     };
 
     // Form input validation
@@ -321,7 +346,7 @@ export const Transaction = ({ defaultTab = "details" }) => {
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (!validateForm()) {
-            toast.error("Please fill all required fields correctly.");
+            toast.error("Please fill all required fields correctly");
             return;
         }
 
@@ -340,10 +365,10 @@ export const Transaction = ({ defaultTab = "details" }) => {
             if (editingTransaction) {
                 const id = editingTransaction._id || editingTransaction.id;
                 await updateTransaction(id, payload);
-                toast.success("Transaction updated successfully");
+                toast.success("Transaction updated");
             } else {
                 await addTransaction(payload);
-                toast.success("Transaction recorded successfully");
+                toast.success("Transaction recorded");
             }
 
             // Reset form and switch to table
@@ -363,6 +388,12 @@ export const Transaction = ({ defaultTab = "details" }) => {
 
     // Handle Start Edit
     const handleStartEdit = (tx) => {
+        // Bill cash lines, payroll lines and entries already settled against are locked by the server
+        if (tx.lock && tx.lock.reason !== "EXPIRED") {
+            toast.error("Transaction is locked", { description: lockMessage(tx.lock, "transaction") });
+            return;
+        }
+
         // Check 48h limit
         const creationTime = new Date(tx.createdAt || tx.date).getTime();
         const MAX_EDIT_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
@@ -380,7 +411,7 @@ export const Transaction = ({ defaultTab = "details" }) => {
         const isAdmin = user?.role === "ADMIN";
 
         if (creatorId && currentUserId && creatorId.toString() !== currentUserId.toString() && !isAdmin) {
-            toast.error("Permission Denied", {
+            toast.error("Permission denied", {
                 description: "Only the creator of this transaction or an admin can edit it.",
             });
             return;
@@ -392,6 +423,12 @@ export const Transaction = ({ defaultTab = "details" }) => {
 
     // Handle Start Delete
     const handleStartDelete = (tx) => {
+        // Bill cash lines, payroll lines and entries already settled against are locked by the server
+        if (tx.lock && tx.lock.reason !== "EXPIRED") {
+            toast.error("Transaction is locked", { description: lockMessage(tx.lock, "transaction") });
+            return;
+        }
+
         const creationTime = new Date(tx.createdAt || tx.date).getTime();
         const MAX_EDIT_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
         const isLocked = Date.now() - creationTime > MAX_EDIT_WINDOW_MS;
@@ -440,7 +477,11 @@ export const Transaction = ({ defaultTab = "details" }) => {
                     ? cust.customerType === "Farmer"
                         ? cust.farmerName
                         : `${cust.companyName || ""}${cust.ownerName ? ` (${cust.ownerName})` : ""}`
-                    : "Unknown";
+                    : tx.expenseId?.category
+                      ? `Expense: ${tx.expenseId.category}${tx.expenseId.paidTo ? ` (${tx.expenseId.paidTo})` : ""}`
+                      : tx.cleaningTeamId?.name
+                      ? `${tx.cleaningTeamId.name} (Cleaning team)`
+                      : tx.empId?.name || "Unknown";
                 const amount = Number(tx.totalAmount || 0);
 
                 return {
@@ -483,7 +524,7 @@ export const Transaction = ({ defaultTab = "details" }) => {
                     { label: "Search", value: gridRef.current?.getSearchText?.() },
                 ],
             });
-            toast.success("Transactions exported successfully");
+            toast.success("Transactions exported");
         } catch (err) {
             toast.error("Export failed", { description: err.message });
         } finally {
@@ -519,7 +560,8 @@ export const Transaction = ({ defaultTab = "details" }) => {
                     if (!tx) return null;
 
                     const creationTime = new Date(tx.createdAt || tx.date).getTime();
-                    const isLocked = Date.now() - creationTime > 2 * 24 * 60 * 60 * 1000;
+                    const isLocked = Boolean(tx.lock) || Date.now() - creationTime > 2 * 24 * 60 * 60 * 1000;
+                    const lockText = lockMessage(tx.lock, "transaction") || "Locked (> 48 hrs)";
 
                     return (
                         <div className="flex items-center justify-center gap-1 h-full">
@@ -531,7 +573,7 @@ export const Transaction = ({ defaultTab = "details" }) => {
                                     ? "text-muted-foreground/40 cursor-not-allowed"
                                     : "text-primary hover:bg-primary/10"
                                     }`}
-                                title={isLocked ? "Locked (> 48 hrs)" : "Edit Transaction"}
+                                title={isLocked ? lockText : "Edit Transaction"}
                             >
                                 <HiOutlinePencilSquare className="w-4 h-4" />
                             </button>
@@ -544,7 +586,7 @@ export const Transaction = ({ defaultTab = "details" }) => {
                                     ? "text-muted-foreground/40 cursor-not-allowed"
                                     : "text-rose-600 hover:bg-rose-500/10"
                                     }`}
-                                title={isLocked ? "Locked (> 48 hrs)" : "Delete Transaction"}
+                                title={isLocked ? lockText : "Delete Transaction"}
                             >
                                 <HiOutlineTrash className="w-4 h-4" />
                             </button>
@@ -601,7 +643,24 @@ export const Transaction = ({ defaultTab = "details" }) => {
                 flex: 1.5,
                 cellRenderer: (params) => {
                     const cust = params.data?.custId;
-                    if (!cust) return <span className="text-muted-foreground text-xs italic">Unknown</span>;
+                    if (!cust) {
+                        // Payroll and cleaning-team cash lines have no customer
+                        const team = params.data?.cleaningTeamId;
+                        const emp = params.data?.empId;
+                        const expense = params.data?.expenseId;
+                        if (!team && !emp && !expense) return <span className="text-muted-foreground text-xs italic">Unknown</span>;
+                        return (
+                            <div className="flex justify-start items-center h-full gap-2">
+                                <div className="size-7 rounded-lg flex items-center justify-center shrink-0 text-amber-600 dark:text-amber-400">
+                                    <HiOutlineUser className="size-3.5" />
+                                </div>
+                                <div className="min-w-0 flex flex-col justify-center h-full mt-2">
+                                    <div className="font-semibold text-foreground text-xs truncate -mb-2.5">{team ? team.name : expense ? expense.category : emp.name}</div>
+                                    <div className="text-[11px] text-muted-foreground truncate">{team ? "Cleaning team" : expense ? ["Expense", expense.expenseNo, expense.paidTo].filter(Boolean).join(" • ") : "Employee salary"}</div>
+                                </div>
+                            </div>
+                        );
+                    }
 
                     const isFarmer = cust.customerType === "Farmer";
                     const mainName = isFarmer
@@ -803,129 +862,101 @@ export const Transaction = ({ defaultTab = "details" }) => {
 
             {/* TAB 2: ADD / EDIT TRANSACTION ENTRY FORM */}
             {activeTab === "add" && (
-                <FormCard
-                    as="form"
-                    onSubmit={handleSubmit}
-                    className="mx-auto max-w-4xl"
-                    bodyClassName="space-y-5"
-                    title={editingTransaction ? "Edit Transaction Entry" : "Record New Transaction"}
-                    description={
-                        editingTransaction
-                            ? "Modify entry details within the 48-hour adjustment window."
-                            : "Add credit or debit entry with automatic double-entry ledger settlement."
-                    }
-                    actions={
-                        editingTransaction && (
+                <form onSubmit={handleSubmit} className="space-y-4 pb-8" noValidate>
+                    <FormHeader
+                        title={editingTransaction ? "Edit Transaction Entry" : "Record New Transaction"}
+                        description={
+                            editingTransaction
+                                ? "Modify entry details within the 48-hour adjustment window."
+                                : "Add credit or debit entry with automatic double-entry ledger settlement."
+                        }
+                        actions={
                             <Button type="button" variant="outline" size="sm" onClick={handleCancelEdit} className="cursor-pointer">
-                                <HiOutlineXMark className="size-3.5" />
-                                <span>Cancel Edit</span>
+                                <HiOutlineArrowLeft className="size-3.5" />
+                                <span>Cancel & Back</span>
                             </Button>
-                        )
-                    }
-                    footer={
-                        <>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={handleCancelEdit}
-                                disabled={isSubmitting}
-                                className="cursor-pointer px-4"
-                            >
-                                Cancel
-                            </Button>
-                            <Button type="submit" disabled={isSubmitting} className="cursor-pointer px-4">
-                                {isSubmitting ? <CgSpinner className="size-4 animate-spin" /> : <HiOutlineCheck className="size-4" />}
-                                <span>{editingTransaction ? "Save Changes" : "Record Transaction"}</span>
-                            </Button>
-                        </>
-                    }
-                >
-                        {/* Form Fields Grid */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-                            {/* 1. Transaction Date */}
-                            <div className="space-y-1.5">
-                                <FormLabel required>
-                                    <span>Transaction Date</span>
+                        }
+                    />
+
+                    <FormSection title="Party & Date">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            {/* Transaction Date */}
+                            <div>
+                                <FormLabel htmlFor="txDate" required>
+                                    Transaction Date
                                 </FormLabel>
                                 <Input
+                                    id="txDate"
                                     type="date"
                                     value={formData.date}
                                     max={todayStr}
-                                    onChange={(e) => setFormData((prev) => ({ ...prev, date: e.target.value }))}
-                                    className={`${formErrors.date ? "border-destructive" : ""}`}
+                                    onChange={(e) => updateField("date", e.target.value)}
+                                    aria-invalid={Boolean(formErrors.date)}
                                 />
-                                {formErrors.date && <FieldError>{formErrors.date}</FieldError>}
+                                <FieldError>{formErrors.date}</FieldError>
                             </div>
 
-                            {/* 2. Customer / Party Searchable Select */}
-                            <div className="space-y-1.5">
-                                <FormLabel required>
-                                    <span>Customer / Party / Farmer</span>
-                                </FormLabel>
+                            {/* Customer / Party */}
+                            <div>
+                                <FormLabel required>Customer / Party / Farmer</FormLabel>
                                 <SearchableSelect
                                     options={customerOptions}
                                     value={formData.custId}
-                                    onChange={(val) => setFormData((prev) => ({ ...prev, custId: val }))}
+                                    onChange={(val) => updateField("custId", val)}
                                     placeholder="Search and select customer or party..."
                                     searchPlaceholder="Type farmer or party name, phone..."
                                     emptyText="No customer matching search."
-                                    className={formErrors.custId ? "border-destructive rounded-lg" : ""}
+                                    className={formErrors.custId ? "border-destructive" : ""}
                                 />
-                                {formErrors.custId && <FieldError>{formErrors.custId}</FieldError>}
+                                <FieldError>{formErrors.custId}</FieldError>
                             </div>
+                        </div>
+                    </FormSection>
 
-                            {/* 3. Transaction Type (Credit vs Debit) */}
-                            <div className="space-y-1.5">
-                                <FormLabel required>
-                                    <span>Transaction Type</span>
-                                </FormLabel>
-                                <div className="grid grid-cols-2 gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => setFormData((prev) => ({ ...prev, transactionType: "Credit" }))}
-                                        className={`h-10 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all ${formData.transactionType === "Credit"
-                                            ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/30"
-                                            : "bg-background border-input text-muted-foreground hover:bg-muted"
-                                            }`}
-                                    >
-                                        <HiOutlineArrowDownCircle className="size-4" />
-                                        <span>Credit (Money IN)</span>
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => setFormData((prev) => ({ ...prev, transactionType: "Debit" }))}
-                                        className={`h-10 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all ${formData.transactionType === "Debit"
-                                            ? "bg-rose-500/15 border-rose-500/50 text-rose-600 dark:text-rose-400 ring-1 ring-rose-500/30"
-                                            : "bg-background border-input text-muted-foreground hover:bg-muted"
-                                            }`}
-                                    >
-                                        <HiOutlineArrowUpCircle className="size-4" />
-                                        <span>Debit (Money OUT)</span>
-                                    </button>
+                    <FormSection title="Payment Details">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            {/* Transaction Type (Credit vs Debit) */}
+                            <div>
+                                <FormLabel required>Transaction Type</FormLabel>
+                                <div role="group" aria-label="Transaction type" className="grid grid-cols-2 gap-2">
+                                    {TYPE_CHOICES.map(({ value, label, icon: Icon, active }) => {
+                                        const selected = formData.transactionType === value;
+                                        return (
+                                            <button
+                                                key={value}
+                                                type="button"
+                                                aria-pressed={selected}
+                                                onClick={() => updateField("transactionType", value)}
+                                                className={cn(
+                                                    "flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 text-[13px] font-medium shadow-xs outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                                                    selected
+                                                        ? active
+                                                        : "border-input bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground dark:bg-input/30",
+                                                )}
+                                            >
+                                                <Icon className="size-4" />
+                                                <span>{label}</span>
+                                            </button>
+                                        );
+                                    })}
                                 </div>
-                                <p className="text-[11px] text-muted-foreground">
+                                <FieldHint>
                                     {formData.transactionType === "Credit"
                                         ? "Customer pays company. Increases company balance, settles customer receivables."
                                         : "Company pays customer. Decreases company balance, settles company payables."}
-                                </p>
+                                </FieldHint>
                             </div>
 
-                            {/* 4. Payment Mode */}
-                            <div className="space-y-1.5">
-                                <FormLabel required>
-                                    <span>Payment Mode</span>
-                                </FormLabel>
-                                <Select
-                                    value={formData.transactionMode}
-                                    onValueChange={(val) => setFormData((prev) => ({ ...prev, transactionMode: val }))}
-                                >
-                                    <SelectTrigger className="bg-background border-input rounded-lg">
+                            {/* Payment Mode */}
+                            <div>
+                                <FormLabel required>Payment Mode</FormLabel>
+                                <Select value={formData.transactionMode} onValueChange={(val) => updateField("transactionMode", val)}>
+                                    <SelectTrigger className="w-full">
                                         <SelectValue placeholder="Select payment mode" />
                                     </SelectTrigger>
-                                    <SelectContent className="rounded-xl border-border/80">
+                                    <SelectContent>
                                         {PAYMENT_MODES.map((mode) => (
-                                            <SelectItem key={mode} value={mode} className="text-xs py-2 cursor-pointer">
+                                            <SelectItem key={mode} value={mode}>
                                                 {mode}
                                             </SelectItem>
                                         ))}
@@ -933,88 +964,93 @@ export const Transaction = ({ defaultTab = "details" }) => {
                                 </Select>
                             </div>
 
-                            {/* 5. Total Amount (INR) */}
-                            <div className="space-y-1.5">
-                                <FormLabel required>
-                                    <span>Total Amount (₹)</span>
+                            {/* Amount */}
+                            <div>
+                                <FormLabel htmlFor="txAmount" required>
+                                    Total Amount (₹)
                                 </FormLabel>
-                                <div className="relative flex items-center">
-                                    <span className="absolute left-3 text-xs font-bold text-muted-foreground">₹</span>
+                                <div className="relative">
+                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
+                                        ₹
+                                    </span>
                                     <Input
+                                        id="txAmount"
                                         type="text"
+                                        inputMode="decimal"
                                         value={formData.totalAmount}
                                         placeholder="0.00"
-                                        onChange={(e) => setFormData((prev) => ({ ...prev, totalAmount: e.target.value }))}
-                                        className={`h-10 pl-7 text-xs font-bold ${formErrors.totalAmount ? "border-destructive" : ""}`}
+                                        onChange={(e) => updateField("totalAmount", e.target.value)}
+                                        aria-invalid={Boolean(formErrors.totalAmount)}
+                                        className="pl-7"
                                     />
                                 </div>
-                                {formErrors.totalAmount && <FieldError>{formErrors.totalAmount}</FieldError>}
+                                <FieldError>{formErrors.totalAmount}</FieldError>
                             </div>
 
-                            {/* 6. Remark */}
-                            <div className="space-y-1.5">
-                                <FormLabel className="justify-between">
-                                    <span>Remark / Notes</span>
-                                    <span className="text-[10px] text-muted-foreground font-normal">Optional</span>
+                            {/* Remark */}
+                            <div>
+                                <FormLabel htmlFor="txRemark">
+                                    Remark / Notes
+                                    <span className="font-normal text-muted-foreground">(optional)</span>
                                 </FormLabel>
                                 <Input
+                                    id="txRemark"
                                     type="text"
                                     maxLength={250}
                                     value={formData.remark}
                                     placeholder="e.g. Bill clearance, advance payment, cheque #4021..."
-                                    onChange={(e) => setFormData((prev) => ({ ...prev, remark: e.target.value }))}
-                                    className=""
+                                    onChange={(e) => updateField("remark", e.target.value)}
                                 />
                             </div>
                         </div>
+                    </FormSection>
 
-                        {/* LIVE SETTLEMENT SIMULATOR CARD */}
-                        {selectedCustomer && settlementPreview && (
-                            <div className="p-4 rounded-xl bg-muted/40 border border-border/80 space-y-3 animate-in fade-in-50 duration-150">
-                                <div className="flex items-center gap-2">
-                                    <HiOutlineInformationCircle className="size-4 text-primary shrink-0" />
-                                    <span className="text-xs font-bold text-foreground">
-                                        Settlement Impact Preview for {selectedCustomer.customerType === "Farmer" ? selectedCustomer.farmerName : selectedCustomer.companyName}
-                                    </span>
-                                </div>
-
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                                    <div className="p-2.5 rounded-lg bg-card border border-border/60">
-                                        <div className="text-[10px] text-muted-foreground font-semibold">Current Receivable</div>
-                                        <div className="font-mono font-bold text-amber-600 dark:text-amber-400">
-                                            ₹{settlementPreview.initialRec.toFixed(2)}
-                                        </div>
+                    {/* Live settlement preview for the selected party */}
+                    {selectedCustomer && settlementPreview && (
+                        <FormSection
+                            title="Settlement Preview"
+                            icon={HiOutlineScale}
+                            description={`How this entry changes the balances of ${selectedCustomer.customerType === "Farmer" ? selectedCustomer.farmerName : selectedCustomer.companyName}.`}
+                        >
+                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                                {[
+                                    { label: "Current Receivable", value: settlementPreview.initialRec, tone: "text-amber-600 dark:text-amber-400" },
+                                    { label: "Receivable After", value: settlementPreview.finalCustRec, tone: "text-amber-600 dark:text-amber-400" },
+                                    { label: "Current Payable", value: settlementPreview.initialPay, tone: "text-rose-600 dark:text-rose-400" },
+                                    { label: "Payable After", value: settlementPreview.finalCustPay, tone: "text-rose-600 dark:text-rose-400" },
+                                ].map((item) => (
+                                    <div key={item.label} className="rounded-lg border border-border bg-muted/40 p-3">
+                                        <p className="truncate text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                            {item.label}
+                                        </p>
+                                        <p className={cn("mt-1 text-sm font-bold tabular-nums", item.tone)}>{formatINR(item.value)}</p>
                                     </div>
-
-                                    <div className="p-2.5 rounded-lg bg-card border border-border/60">
-                                        <div className="text-[10px] text-muted-foreground font-semibold">After Transaction</div>
-                                        <div className="font-mono font-bold text-amber-600 dark:text-amber-400">
-                                            ₹{settlementPreview.finalCustRec.toFixed(2)}
-                                        </div>
-                                    </div>
-
-                                    <div className="p-2.5 rounded-lg bg-card border border-border/60">
-                                        <div className="text-[10px] text-muted-foreground font-semibold">Current Payable</div>
-                                        <div className="font-mono font-bold text-rose-600 dark:text-rose-400">
-                                            ₹{settlementPreview.initialPay.toFixed(2)}
-                                        </div>
-                                    </div>
-
-                                    <div className="p-2.5 rounded-lg bg-card border border-border/60">
-                                        <div className="text-[10px] text-muted-foreground font-semibold">After Transaction</div>
-                                        <div className="font-mono font-bold text-rose-600 dark:text-rose-400">
-                                            ₹{settlementPreview.finalCustPay.toFixed(2)}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <p className="text-[11px] text-muted-foreground italic">
-                                    Note: {settlementPreview.explanation}
-                                </p>
+                                ))}
                             </div>
-                        )}
+                            <FieldHint className="mt-0">{settlementPreview.explanation}</FieldHint>
+                        </FormSection>
+                    )}
 
-                </FormCard>
+                    <FormActions className="rounded-xl border border-border bg-card px-5 py-3.5 shadow-2xs sm:px-6">
+                        <Button type="button" variant="outline" onClick={handleResetForm} disabled={isSubmitting} className="cursor-pointer px-4">
+                            <HiOutlineArrowPath className="size-4" />
+                            <span>Reset</span>
+                        </Button>
+                        <Button type="submit" disabled={isSubmitting} className="cursor-pointer px-4">
+                            {isSubmitting ? (
+                                <>
+                                    <CgSpinner className="size-4 animate-spin" />
+                                    <span>{editingTransaction ? "Saving..." : "Recording..."}</span>
+                                </>
+                            ) : (
+                                <>
+                                    <HiOutlineCheck className="size-4" />
+                                    <span>{editingTransaction ? "Save Changes" : "Record Transaction"}</span>
+                                </>
+                            )}
+                        </Button>
+                    </FormActions>
+                </form>
             )}
 
             {/* ALERT DIALOG: DELETE TRANSACTION CONFIRMATION */}

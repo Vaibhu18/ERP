@@ -12,6 +12,7 @@ import {
     AllCommunityModule,
     themeQuartz,
     colorSchemeDark,
+    colorSchemeLight,
 } from "ag-grid-community";
 import { useTheme } from "next-themes";
 import { Search, RefreshCw, Download } from "lucide-react";
@@ -50,7 +51,7 @@ export const AgGridTable = forwardRef(
             containerClassName,
             rowSelection = "single",
             animateRows = true,
-            accentColor = "#10b981",
+            accentColor = "var(--primary)",
             ...props
         },
         ref
@@ -97,29 +98,27 @@ export const AgGridTable = forwardRef(
             }
         }, [exportFileName]);
 
-        // AG Grid dynamic theme based on light/dark mode
+        // AG Grid theme driven by the app's CSS tokens (index.css), so it follows light/dark
+        // automatically. The colour scheme part only sets native controls/scrollbars and the
+        // derived shades (header, menus, inputs) for the active mode.
         const gridTheme = useMemo(() => {
             const isDark = resolvedTheme === "dark";
 
-            if (isDark) {
-                return themeQuartz.withPart(colorSchemeDark).withParams({
-                    backgroundColor: "#181a1c", // Deep dark background
-                    headerBackgroundColor: "#1b1c1f", // Sleek dark header
-                    headerTextColor: "#f1f5f9",
-                    foregroundColor: "#f8fafc",
-                    borderColor: "rgba(255, 255, 255, 0.08)",
-                    rowHoverColor: "rgba(255, 255, 255, 0.04)",
-                    selectedRowBackgroundColor: "rgba(16, 185, 129, 0.12)",
-                    borderRadius: 4,
-                    wrapperBorderRadius: 6,
-                    scrollbarWidth: 6,
-                    accentColor,
-                    fontFamily: "inherit",
-                    fontSize: "13px",
-                });
-            }
-
-            return themeQuartz.withParams({
+            return themeQuartz.withPart(isDark ? colorSchemeDark : colorSchemeLight).withParams({
+                backgroundColor: "var(--card)",
+                foregroundColor: "var(--foreground)",
+                textColor: "var(--foreground)",
+                subtleTextColor: "var(--muted-foreground)",
+                borderColor: "var(--border)",
+                headerBackgroundColor: isDark ? "var(--muted)" : { ref: "foregroundColor", mix: 0.02, onto: "backgroundColor" },
+                headerTextColor: "var(--foreground)",
+                headerFontWeight: 600,
+                rowHoverColor: { ref: "foregroundColor", mix: isDark ? 0.04 : 0.03 },
+                selectedRowBackgroundColor: { ref: "accentColor", mix: isDark ? 0.16 : 0.1 },
+                menuBackgroundColor: "var(--popover)",
+                menuTextColor: "var(--popover-foreground)",
+                inputBackgroundColor: isDark ? "color-mix(in srgb, var(--input) 30%, transparent)" : "var(--background)",
+                inputBorder: { color: "var(--input)" },
                 borderRadius: 4,
                 wrapperBorderRadius: 6,
                 scrollbarWidth: 6,
@@ -223,7 +222,7 @@ export const AgGridTable = forwardRef(
                 )}
 
                 {/* AG Grid Container */}
-                <Card className="border border-border/80 shadow-xs overflow-hidden bg-card dark:bg-[#181a1c] rounded-md py-0">
+                <Card className="border border-border/80 shadow-xs overflow-hidden bg-card rounded-md py-0">
                     <div
                         style={{ height: typeof height === "number" ? `${height}px` : height }}
                         className={cn("w-full relative", className)}

@@ -2,6 +2,12 @@ import mongoose from "mongoose";
 
 const customerSchema = new mongoose.Schema(
     {
+        // Customer / supplier ID, e.g. "SECUS001" (see services/documentNumber.service.js)
+        customerCode: {
+            type: String,
+            trim: true,
+        },
+
         customerType: {
             type: String,
             required: [true, "Customer type is required."],
@@ -127,6 +133,9 @@ customerSchema.index(
         },
     }
 );
+// Unique once assigned (older records get a number from the startup backfill)
+customerSchema.index({ customerCode: 1 }, { unique: true, partialFilterExpression: { customerCode: { $type: "string" } } });
+
 const Customer = mongoose.models.Customer || mongoose.model("Customer", customerSchema);
 
 export default Customer;

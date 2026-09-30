@@ -48,6 +48,12 @@ const purchaseItemSchema = new mongoose.Schema(
 
 const purchaseSchema = new mongoose.Schema(
     {
+        // Purchase bill number, e.g. "SEPB001" (see services/documentNumber.service.js)
+        billNo: {
+            type: String,
+            trim: true,
+        },
+
         date: {
             type: Date,
             required: [true, "Purchase date is required."],
@@ -95,10 +101,25 @@ const purchaseSchema = new mongoose.Schema(
             default: 0
         },
 
+        // Fully settled when the bill was recorded (kept for older bills; use the ledger summary for status)
         isPaid: {
             type: Boolean,
-            required: [true, "Bill paid status is required."],
             default: false,
+            index: true,
+        },
+
+        // Amount paid on the purchase bill itself (0 = fully on credit; more than the bill = advance)
+        paidAmount: {
+            type: Number,
+            min: [0, "Paid amount cannot be negative."],
+            default: 0,
+        },
+
+        // Party-ledger posting of this bill (bill-wise settlement); null for bills recorded before the ledger
+        ledgerEntryId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "LedgerEntry",
+            default: null,
             index: true,
         },
 
@@ -106,9 +127,10 @@ const purchaseSchema = new mongoose.Schema(
             type: String,
             required: [
                 function () {
-                    return this.isPaid === true;
-                }
-                , "Transaction mode is required."],
+                    return Number(this.paidAmount) > 0 || (this.isPaid === true && !this.ledgerEntryId);
+                },
+                "Transaction mode is required.",
+            ],
             enum: {
                 values: TRANSACTION_MODES,
                 message:
@@ -185,6 +207,9 @@ purchaseSchema.pre("validate", function () {
 
 purchaseSchema.index({ custId: 1, date: -1 });
 purchaseSchema.index({ date: -1 });
+
+// Unique once assigned (older records get a number from the startup backfill)
+purchaseSchema.index({ billNo: 1 }, { unique: true, partialFilterExpression: { billNo: { $type: "string" } } });
 
 const Purchase = mongoose.models.Purchase || mongoose.model("Purchase", purchaseSchema);
 

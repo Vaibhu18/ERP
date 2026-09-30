@@ -2,6 +2,8 @@ import "dotenv/config";
 
 const ENV = Object.freeze({
   COMPANY_NAME: process.env.COMPANY_NAME || "VCODE.DEV",
+  // Client company short code used as the prefix of document numbers (SESB001, SEPB001, SEEMP001, SECUS001)
+  COMPANY_CODE: String(process.env.COMPANY_CODE || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
   WEB_NAME: process.env.WEB_NAME || "WEB_NAME",
   PORT: Number(process.env.PORT || 8000),
   NODE_ENV: process.env.NODE_ENV || "development",

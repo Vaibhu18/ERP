@@ -1,7 +1,7 @@
 import ThemeProvider from "@/components/theme/ThemeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/features/auth/authContext";
-import { Toaster } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
 
 const AppProviders = ({ children }) => {
     return (
@@ -9,7 +9,7 @@ const AppProviders = ({ children }) => {
             <AuthProvider>
                 <TooltipProvider>
                         {children}
-                        <Toaster position="top-right" />
+                        <Toaster />
                 </TooltipProvider>
             </AuthProvider>
         </ThemeProvider>

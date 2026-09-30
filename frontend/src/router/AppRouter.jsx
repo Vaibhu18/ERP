@@ -4,7 +4,6 @@ import PublicRoutes from "./PublicRoutes";
 import Login from "@/features/auth/pages/Login";
 import Register from "@/features/auth/pages/Register";
 import Dashboard from "@/features/dashboard/pages/Dashboard";
-import ModulePlaceholder from "@/components/reusables/ModulePlaceholder";
 import { EmployeeProvider } from "@/features/Employee/employeeContext";
 import Employee from "@/features/Employee/pages/Employee";
 import Attendance from "@/features/Employee/pages/Attendance";
@@ -24,6 +23,8 @@ import { SaleProvider } from "@/features/sale/saleContext";
 import Sale from "@/features/sale/pages/Sale";
 import { PurchaseProvider } from "@/features/purchase/purchaseContext";
 import Purchase from "@/features/purchase/pages/Purchase";
+import ScrapCleaning from "@/features/scrap-cleaning/pages/ScrapCleaning";
+import Expense from "@/features/expense/pages/Expense";
 
 const AppRoutes = () => {
     return (
@@ -60,16 +61,7 @@ const AppRoutes = () => {
                     </Route>
                 </Route>
 
-                <Route
-                    path="/scrap-cleaning"
-                    element={
-                        <ModulePlaceholder
-                            title="Scrap Cleaning"
-                            category="Operations"
-                            description="Monitor scrap recycling, cleaning batches, recovery metrics, and re-usable stock."
-                        />
-                    }
-                />
+                <Route path="/scrap-cleaning" element={<ScrapCleaning />} />
 
                 {/* 3. Procurement */}
                 <Route
@@ -136,16 +128,7 @@ const AppRoutes = () => {
                     </Route>
                 </Route>
 
-                <Route
-                    path="/expense"
-                    element={
-                        <ModulePlaceholder
-                            title="Expense Management"
-                            category="Finance"
-                            description="Track recurring operational expenses, utility bills, factory overheads, and petty cash."
-                        />
-                    }
-                />
+                <Route path="/expense/*" element={<Expense />} />
 
                 {/* 6. Attendance & Payroll */}
                 <Route

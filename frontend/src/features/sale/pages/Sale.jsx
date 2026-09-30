@@ -14,8 +14,7 @@ import {
     HiOutlineCurrencyRupee,
     HiOutlineMapPin,
     HiOutlinePhone,
-    HiOutlineEye,
-    HiOutlineInformationCircle,
+    HiOutlineArrowDownTray,
     HiOutlineCheckCircle,
     HiOutlineClock,
     HiOutlineExclamationTriangle,
@@ -35,7 +34,6 @@ import { exportToExcel, describeDateRange } from "@/utils/excelExport";
 import { errorFormatter } from "@/utils/errorFormatter";
 import { formatDateToISO } from "@/utils/dateUtils";
 import { sellSchema } from "@/validations/sell.schema";
-import { PAYMENT_MODES } from "@/validations/constants";
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -46,13 +44,6 @@ import PageHeader from "@/components/page/PageHeader";
 import PageTabs from "@/components/page/PageTabs";
 import { FormHeader, FormSection, FormActions } from "@/components/form/FormLayout";
 import { FormLabel, FieldError } from "@/components/form/Field";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
     AlertDialog,
@@ -66,6 +57,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import SaleInvoice from "./SaleInvoice";
+import BillPaymentPanel from "@/components/billing/BillPaymentPanel";
+import { billNumber } from "@/utils/documentNumber";
+import PaymentStatusBadge from "@/components/billing/PaymentStatusBadge";
+import { BILL_STATUS, balanceExcludingBill, lockMessage } from "@/utils/partyLedger";
+import { downloadSaleInvoice } from "../utils/saleInvoice";
+import { preloadInvoicePdf } from "@/lib/pdf/invoice";
 
 const MAX_EDIT_WINDOW_MS = 2 * 24 * 60 * 60 * 1000; // 48 Hours
 
@@ -92,13 +89,12 @@ const SaleKpiCards = ({ sells = [] }) => {
         for (const s of sells) {
             const amt = Number(s.totalAmount) || 0;
             totalRevenue += amt;
-            if (s.isPaid) {
-                paidAmount += amt;
-                paidCount += 1;
-            } else {
-                unpaidAmount += amt;
-                unpaidCount += 1;
-            }
+            // Settled = paid on the bill, set off against the party's balance, or paid later
+            const due = Number(s.payment?.due ?? (s.isPaid ? 0 : amt));
+            paidAmount += amt - due;
+            unpaidAmount += due;
+            if (due > 0) unpaidCount += 1;
+            else paidCount += 1;
         }
 
         return {
@@ -130,15 +126,15 @@ const SaleKpiCards = ({ sells = [] }) => {
             <StatCard
                 label="Settled & Paid"
                 value={formatINR(stats.paidAmount)}
-                caption={`${stats.paidCount} paid invoices`}
+                caption={`${stats.paidCount} fully paid`}
                 icon={HiOutlineCheckCircle}
                 tone="success"
                 highlight
             />
             <StatCard
-                label="Pending / Credit"
+                label="Outstanding"
                 value={formatINR(stats.unpaidAmount)}
-                caption={`${stats.unpaidCount} credit invoices`}
+                caption={`${stats.unpaidCount} bills with dues`}
                 icon={HiOutlineClock}
                 tone="danger"
                 highlight
@@ -151,7 +147,7 @@ const SaleKpiCards = ({ sells = [] }) => {
 // TAB 1: INVOICES LIST (AG GRID TABLE - STYLED SAME AS EMPLOYEE TABLE)
 // Order: Checkbox, # (Sr.), Actions, Bill ID, Date, Customer, Products, Discount, Total, Payment Status
 // =========================================================================
-const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
+const InvoicesList = ({ onEditInvoice, onViewInvoice, onDownloadInvoice }) => {
     const { sells, isLoading, getSells, deleteSell, dateRange, setDateRange } = useSale();
     const { user } = useAuth();
 
@@ -163,9 +159,8 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
 
     // Filtered sells based on status
     const filteredSells = useMemo(() => {
-        if (statusFilter === "PAID") return sells.filter((s) => s.isPaid);
-        if (statusFilter === "UNPAID") return sells.filter((s) => !s.isPaid);
-        return sells;
+        if (statusFilter === "ALL") return sells;
+        return sells.filter((s) => s.payment?.status === statusFilter);
     }, [sells, statusFilter]);
 
     // Handle delete confirmation
@@ -174,13 +169,13 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
         setIsDeleting(true);
         try {
             await deleteSell(deleteTarget._id || deleteTarget.id);
-            toast.success("Sale bill deleted successfully", {
-                description: `Invoice #${String(deleteTarget._id).slice(-8).toUpperCase()} has been deleted and inventory restored.`,
+            toast.success("Sale bill deleted", {
+                description: `Invoice ${billNumber(deleteTarget)} has been deleted and inventory restored.`,
             });
             setDeleteTarget(null);
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title, { description: message });
+            toast.error(title || "Something went wrong", { description: message });
         } finally {
             setIsDeleting(false);
         }
@@ -191,7 +186,7 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
         // Exactly what the table shows: status filter + table search, column filters and sort
         const visibleSells = gridRef.current?.getVisibleRows?.() ?? filteredSells;
         if (!visibleSells.length) {
-            toast.info("No invoice records to export.");
+            toast.info("No invoice records to export");
             return;
         }
         setIsExporting(true);
@@ -213,7 +208,7 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
 
                 return {
                     sr: idx + 1,
-                    billId: String(s._id || "").slice(-8).toUpperCase(),
+                    billId: billNumber(s),
                     date: s.date,
                     customer: custName,
                     customerType: customer.customerType || "",
@@ -221,7 +216,9 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
                     items: itemsSummary,
                     discount: Number(s.discount || 0),
                     totalAmount: Number(s.totalAmount || 0),
-                    status: s.isPaid ? `Paid (${s.transactionMode || "Cash"})` : "Unpaid / Credit",
+                    settled: Number(s.totalAmount || 0) - Number(s.payment?.due || 0),
+                    due: Number(s.payment?.due || 0),
+                    status: BILL_STATUS[s.payment?.status]?.label || "",
                     createdBy: s.createdBy?.name || "",
                 };
             });
@@ -238,10 +235,12 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
                     { header: "Line Items", key: "items", width: 40 },
                     { header: "Discount (₹)", key: "discount", type: "currency", total: true },
                     { header: "Grand Total (₹)", key: "totalAmount", type: "currency", total: true },
+                    { header: "Paid / Settled (₹)", key: "settled", type: "currency", total: true },
+                    { header: "Due (₹)", key: "due", type: "currency", total: true },
                     {
                         header: "Payment Status",
                         key: "status",
-                        tone: (value) => (String(value).startsWith("Paid") ? "success" : "danger"),
+                        tone: (value) => (value === "Paid" ? "success" : value === "Partially paid" ? "warning" : "danger"),
                     },
                     { header: "Billed By", key: "createdBy" },
                 ],
@@ -254,7 +253,7 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
                     { label: "Search", value: gridRef.current?.getSearchText?.() },
                 ],
             });
-            toast.success("Excel sheet generated successfully!");
+            toast.success("Excel file exported");
         } catch (err) {
             toast.error("Export failed", { description: err.message });
         } finally {
@@ -305,19 +304,23 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
                     const isWithin48h = Date.now() - billTime <= MAX_EDIT_WINDOW_MS;
                     const creatorId = sell.createdBy?._id || sell.createdBy;
                     const isCreator = String(creatorId) === String(user?._id || user?.id) || user?.role === "Admin";
-                    const canEdit = isWithin48h && isCreator;
+                    // A later bill or payment has settled against this one: it must be undone first
+                    const settledLock = sell.lock?.reason === "SETTLED" ? lockMessage(sell.lock) : "";
+                    const canEdit = isWithin48h && isCreator && !settledLock;
 
                     return (
                         <div className="flex items-center justify-center gap-1 h-full">
-                            {/* View / Print */}
+                            {/* Download PDF (engine warms up on hover/focus) */}
                             <button
                                 type="button"
-                                onClick={() => onViewInvoice(sell)}
+                                onClick={() => onDownloadInvoice(sell)}
+                                onPointerEnter={preloadInvoicePdf}
+                                onFocus={preloadInvoicePdf}
                                 className="p-1.5 rounded-md hover:bg-primary/10 text-primary hover:text-primary/80 transition-colors cursor-pointer"
-                                title="View / Print Invoice"
-                                aria-label="View / Print Invoice"
+                                title="Download Invoice PDF"
+                                aria-label="Download Invoice PDF"
                             >
-                                <HiOutlineEye className="w-4 h-4" />
+                                <HiOutlineArrowDownTray className="w-4 h-4" />
                             </button>
 
                             {/* Edit */}
@@ -330,11 +333,12 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
                                     : "text-muted-foreground/30 cursor-not-allowed"
                                     }`}
                                 title={
-                                    !isWithin48h
+                                    settledLock ||
+                                    (!isWithin48h
                                         ? "Bill is locked (exceeded 48h limit)"
                                         : !isCreator
                                             ? "Only creator can edit bill"
-                                            : "Edit Sale Bill"
+                                            : "Edit Sale Bill")
                                 }
                                 aria-label="Edit Sale Bill"
                             >
@@ -351,11 +355,12 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
                                     : "text-muted-foreground/30 cursor-not-allowed"
                                     }`}
                                 title={
-                                    !isWithin48h
+                                    settledLock ||
+                                    (!isWithin48h
                                         ? "Bill is locked (exceeded 48h limit)"
                                         : !isCreator
                                             ? "Only creator can delete bill"
-                                            : "Delete Sale Bill"
+                                            : "Delete Sale Bill")
                                 }
                                 aria-label="Delete Sale Bill"
                             >
@@ -368,20 +373,27 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
 
             // 3. Bill ID
             {
-                headerName: "Bill ID",
-                field: "_id",
+                headerName: "Bill No.",
+                field: "billNo",
+                // Search, sort and export use the bill number (short id for bills not yet numbered)
+                valueGetter: (params) => billNumber(params.data),
                 width: 120,
                 minWidth: 105,
                 maxWidth: 135,
                 headerClass: "ag-header-center",
                 cellClass: "text-center justify-center font-mono font-bold text-primary",
                 cellRenderer: (params) => {
-                    const id = params.value || "";
-                    const short = id.slice(-8).toUpperCase();
+                    const short = params.value || "";
+                    // Opens the invoice preview (print / download from there)
                     return (
-                        <span className="font-mono text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-md">
+                        <button
+                            type="button"
+                            onClick={() => params.data && onViewInvoice(params.data)}
+                            className="font-mono text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-md cursor-pointer hover:bg-primary/20 hover:underline underline-offset-2 transition-colors"
+                            title="Preview invoice"
+                        >
                             #{short}
-                        </span>
+                        </button>
                     );
                 },
             },
@@ -419,7 +431,7 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
                             : cust.farmerName || "Farmer Client";
 
                     return (
-                        <div className="flex flex-col justify-center leading-tight py-1">
+                        <div className="flex h-full flex-col justify-center leading-tight py-1">
                             <div className="flex items-center gap-1.5 font-bold text-foreground text-xs truncate">
                                 <span>{name}</span>
                                 <span className="text-[10px] px-1.5 py-0.2 rounded-full font-semibold bg-muted text-muted-foreground">
@@ -444,7 +456,7 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
                     const prods = params.value || [];
                     if (!prods.length) return "-";
                     return (
-                        <div className="flex items-center gap-1.5 truncate text-xs text-foreground/90 font-medium">
+                        <div className="flex h-full items-center gap-1.5 truncate text-xs text-foreground/90 font-medium">
                             <span className="px-1.5 py-0.5 rounded bg-muted text-muted-foreground text-[10px] font-bold">
                                 {prods.length} {prods.length === 1 ? "Item" : "Items"}
                             </span>
@@ -491,28 +503,15 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
 
             // 9. Payment Status (Styled same as Employee Status Badge)
             {
-                headerName: "Payment Status",
-                field: "isPaid",
+                headerName: "Payment",
+                field: "payment.status",
                 width: 150,
                 headerClass: "ag-header-center",
-                cellClass: "text-center",
-                cellRenderer: (params) => {
-                    const isPaid = params.value;
-                    const mode = params.data?.transactionMode || "Cash";
-                    return (
-                        <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all select-none ${isPaid
-                                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25"
-                                : "bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/25"
-                                }`}
-                        >
-                            <span>{isPaid ? `Paid (${mode})` : "Unpaid / Credit"}</span>
-                        </span>
-                    );
-                },
+                cellClass: "text-center justify-center",
+                cellRenderer: (params) => <PaymentStatusBadge payment={params.data?.payment} lock={params.data?.lock} />,
             },
         ],
-        [user, onEditInvoice, onViewInvoice]
+        [user, onEditInvoice, onViewInvoice, onDownloadInvoice]
     );
 
     return (
@@ -592,7 +591,7 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice }) => {
                             <HiOutlineExclamationTriangle className="size-6" />
                         </div>
                         <AlertDialogTitle className="text-base font-bold text-foreground">
-                            Delete Sale Invoice #{String(deleteTarget?._id || "").slice(-8).toUpperCase()}?
+                            Delete Sale Invoice {billNumber(deleteTarget)}?
                         </AlertDialogTitle>
                         <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
                             This will reverse the financial ledger entries, refund deducted product quantities/weights
@@ -698,7 +697,7 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
             custId: "",
             products: [{ ...DEFAULT_LINE_ITEM }],
             discount: 0,
-            isPaid: false,
+            paidAmount: 0,
             transactionMode: undefined,
             remark: "",
         },
@@ -724,9 +723,9 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
         control,
         name: "custId",
     });
-    const watchedIsPaid = useWatch({
+    const watchedPaid = useWatch({
         control,
-        name: "isPaid",
+        name: "paidAmount",
     });
     const watchedTransactionMode = useWatch({
         control,
@@ -756,8 +755,8 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                 custId: String(editingSell.custId?._id || editingSell.custId || ""),
                 products: formattedItems.length > 0 ? formattedItems : [{ ...DEFAULT_LINE_ITEM }],
                 discount: Number(editingSell.discount || 0),
-                isPaid: Boolean(editingSell.isPaid),
-                transactionMode: editingSell.isPaid ? editingSell.transactionMode : undefined,
+                paidAmount: Number(editingSell.paidAmount ?? (editingSell.isPaid ? editingSell.totalAmount : 0)) || 0,
+                transactionMode: editingSell.transactionMode || undefined,
                 remark: editingSell.remark || "",
             });
         }
@@ -784,52 +783,20 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
         return { rawTotal: gross, grandTotal: net };
     }, [watchedProducts, watchedDiscount]);
 
-    // Real-time financial settlement simulation (Pure calculation matching backend)
-    const settlementPreview = useMemo(() => {
-        if (!selectedCustomer) return null;
+    // Party balance before this bill (when editing, without this bill's own effect)
+    const balanceBefore = useMemo(
+        () => (selectedCustomer ? balanceExcludingBill(selectedCustomer, isEditMode ? editingSell : null) : 0),
+        [selectedCustomer, isEditMode, editingSell]
+    );
 
-        const initialRec = Number(selectedCustomer.receivableAmount || 0);
-        const initialPay = Number(selectedCustomer.payableAmount || 0);
-        const billTotal = grandTotal;
-
-        let finalCustRec = initialRec;
-        let finalCustPay = initialPay;
-        let payableOffset = 0;
-        let paidAmount = 0;
-        let addedToRec = 0;
-
-        if (initialPay > 0) {
-            payableOffset = Math.min(initialPay, billTotal);
-            finalCustPay = Number((initialPay - payableOffset).toFixed(2));
-            const remainingBill = Number((billTotal - payableOffset).toFixed(2));
-
-            if (remainingBill > 0) {
-                if (watchedIsPaid) {
-                    paidAmount = remainingBill;
-                } else {
-                    finalCustRec = Number((initialRec + remainingBill).toFixed(2));
-                    addedToRec = remainingBill;
-                }
-            }
+    const handlePaidChange = (value) => {
+        setValue("paidAmount", value, { shouldValidate: true });
+        if (Number(value) > 0) {
+            if (!watchedTransactionMode) setValue("transactionMode", "Cash", { shouldValidate: true });
         } else {
-            if (watchedIsPaid) {
-                paidAmount = billTotal;
-            } else {
-                finalCustRec = Number((initialRec + billTotal).toFixed(2));
-                addedToRec = billTotal;
-            }
+            setValue("transactionMode", undefined, { shouldValidate: true });
         }
-
-        return {
-            initialRec,
-            initialPay,
-            payableOffset,
-            paidAmount,
-            addedToRec,
-            finalCustRec,
-            finalCustPay,
-        };
-    }, [selectedCustomer, grandTotal, watchedIsPaid]);
+    };
 
     // When product selection changes in a line item
     const handleProductSelect = (index, productId) => {
@@ -884,28 +851,28 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                 custId: values.custId,
                 products: cleanedProducts,
                 discount: Number(Number(values.discount || 0).toFixed(2)),
-                isPaid: Boolean(values.isPaid),
-                transactionMode: values.isPaid ? values.transactionMode : undefined,
+                paidAmount: Number(Number(values.paidAmount || 0).toFixed(2)),
+                transactionMode: Number(values.paidAmount) > 0 ? values.transactionMode : undefined,
                 remark: values.remark ? String(values.remark).trim() : undefined,
             };
 
             if (isEditMode) {
                 const sellId = editingSell._id || editingSell.id;
                 await updateSell(sellId, payload);
-                toast.success("Sale bill updated successfully!", {
-                    description: `Invoice #${String(sellId).slice(-8).toUpperCase()} has been modified.`,
+                toast.success("Sale bill updated", {
+                    description: `Invoice ${billNumber(editingSell)} has been modified.`,
                 });
                 setEditingSell(null);
             } else {
-                await addSell(payload);
-                toast.success("Sale bill created successfully!", {
+                const created = await addSell(payload);
+                toast.success(`Sale bill ${billNumber(created)} created`, {
                     description: `Invoice generated for ${selectedCustomer?.farmerName || selectedCustomer?.companyName || "customer"}.`,
                 });
             }
             onSuccess();
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title, { description: message });
+            toast.error(title || "Something went wrong", { description: message });
         }
     };
 
@@ -919,7 +886,7 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                 custId: "",
                 products: [{ ...DEFAULT_LINE_ITEM }],
                 discount: 0,
-                isPaid: false,
+                paidAmount: 0,
                 transactionMode: undefined,
                 remark: "",
             });
@@ -939,7 +906,7 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
             return {
                 value: String(c._id || c.id),
                 label: name,
-                subLabel: c.contact ? `Contact: ${c.contact}` : "",
+                subLabel: [c.customerCode, c.contact && `Contact: ${c.contact}`].filter(Boolean).join(" · "),
                 badge: c.customerType || "Customer",
             };
         });
@@ -977,7 +944,7 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                 badge={
                     isEditMode && (
                         <span className="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-xs font-semibold text-primary">
-                            #{String(editingSell?._id || "").slice(-8).toUpperCase()}
+                            {billNumber(editingSell)}
                         </span>
                     )
                 }
@@ -1072,7 +1039,7 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                             )}
                         </div>
 
-                        <div className="flex items-center gap-4 bg-background/60 p-2 rounded-lg border border-border/60">
+                        <div className="flex items-center gap-4 bg-background/60 dark:bg-input/30 p-2 rounded-lg border border-border/60">
                             <div>
                                 <span className="text-[10px] text-muted-foreground block">
                                     Outstanding Receivable
@@ -1311,9 +1278,9 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                 </div>
             </FormSection>
 
-            <FormSection title="Discount & Financial Settlement">
+            <FormSection title="Discount & Payment" description="Receive any part of the bill now. The rest stays on the party's account.">
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Discount Input */}
                     <div>
                         <FormLabel>
@@ -1354,139 +1321,23 @@ const AddInvoiceForm = ({ onCancel, onSuccess }) => {
                         </div>
                     </div>
 
-                    {/* Transaction Mode (When Paid) */}
-                    <div>
-                        <FormLabel>
-                            Payment Mode {watchedIsPaid && <span className="text-destructive">*</span>}
-                        </FormLabel>
-                        <Controller
-                            name="transactionMode"
-                            control={control}
-                            render={({ field }) => (
-                                <Select
-                                    disabled={!watchedIsPaid}
-                                    value={field.value || undefined}
-                                    onValueChange={(val) => {
-                                        clearErrors("transactionMode");
-                                        field.onChange(val);
-                                    }}
-                                >
-                                    <SelectTrigger
-                                        className={
-                                            !watchedIsPaid
-                                                ? "bg-muted/40 cursor-not-allowed opacity-60"
-                                                : errors.transactionMode
-                                                    ? "border-destructive"
-                                                    : ""
-                                        }
-                                    >
-                                        <SelectValue placeholder={watchedIsPaid ? "Select Mode" : "N/A (Credit)"} />
-                                    </SelectTrigger>
-                                    <SelectContent className="rounded-xl border-border/80">
-                                        {PAYMENT_MODES.map((m) => (
-                                            <SelectItem key={m} value={m} className="text-xs py-1.5 cursor-pointer">
-                                                {m}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            )}
-                        />
-                        {errors.transactionMode && (
-                            <FieldError>
-                                {errors.transactionMode.message}
-                            </FieldError>
-                        )}
-                    </div>
                 </div>
 
-                {/* Mark as Paid Toggle Checkbox */}
-                <div className="p-3.5 rounded-xl border border-border/70 bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                        <input
-                            type="checkbox"
-                            id="isPaid"
-                            {...register("isPaid")}
-                            onChange={(e) => {
-                                const checked = e.target.checked;
-                                setValue("isPaid", checked, { shouldValidate: true });
-                                if (!checked) {
-                                    setValue("transactionMode", undefined, { shouldValidate: true });
-                                    clearErrors("transactionMode");
-                                } else {
-                                    setValue("transactionMode", "Cash", { shouldValidate: true });
-                                }
-                            }}
-                            className="size-4 mt-0.5 rounded border-border text-primary focus:ring-primary cursor-pointer"
-                        />
-                        <div>
-                            <FormLabel htmlFor="isPaid" className="mb-0 cursor-pointer">
-                                Payment Received Immediately (Mark as Paid)
-                            </FormLabel>
-                            <p className="text-[11px] text-muted-foreground mt-0.5">
-                                If checked, an immediate Cash/Online Credit transaction is created. If left unchecked, the
-                                bill remains on credit and accumulates to customer receivable debt.
-                            </p>
-                        </div>
-                    </div>
-
-                    <span
-                        className={`text-xs font-bold px-3 py-1 rounded-full shrink-0 ${watchedIsPaid
-                            ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/20"
-                            : "bg-rose-500/10 text-rose-600 border border-rose-500/20"
-                            }`}
-                    >
-                        {watchedIsPaid ? "Payment Settled (PAID)" : "Credit Sale (UNPAID)"}
-                    </span>
-                </div>
-
-                {/* Real-Time Settlement Simulation Card */}
-                {settlementPreview && (
-                    <div className="p-4 rounded-xl border border-border/80 bg-card/70 space-y-2 text-xs">
-                        <div className="flex items-center gap-1.5 font-bold text-foreground pb-1 border-b border-border/50">
-                            <HiOutlineInformationCircle className="size-4 text-primary" />
-                            <span>Ledger Settlement Impact Simulation</span>
-                        </div>
-
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                            <div>
-                                <span className="text-[10px] text-muted-foreground block">Prior Receivable</span>
-                                <span className="font-semibold text-foreground">
-                                    ₹{settlementPreview.initialRec.toFixed(2)}
-                                </span>
-                            </div>
-
-                            {settlementPreview.payableOffset > 0 && (
-                                <div>
-                                    <span className="text-[10px] text-muted-foreground block">Offset Against Advance</span>
-                                    <span className="font-semibold text-emerald-600">
-                                        -₹{settlementPreview.payableOffset.toFixed(2)}
-                                    </span>
-                                </div>
-                            )}
-
-                            <div>
-                                <span className="text-[10px] text-muted-foreground block">
-                                    {watchedIsPaid ? "Cash/Bank Inflow" : "Added to Debt"}
-                                </span>
-                                <span
-                                    className={`font-bold ${watchedIsPaid ? "text-emerald-600" : "text-amber-600"}`}
-                                >
-                                    {watchedIsPaid
-                                        ? `+₹${settlementPreview.paidAmount.toFixed(2)}`
-                                        : `+₹${settlementPreview.addedToRec.toFixed(2)}`}
-                                </span>
-                            </div>
-
-                            <div>
-                                <span className="text-[10px] text-muted-foreground block">New Final Receivable</span>
-                                <span className="font-bold text-foreground">
-                                    ₹{settlementPreview.finalCustRec.toFixed(2)}
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-                )}
+                <BillPaymentPanel
+                    kind="SALE"
+                    party={selectedCustomer}
+                    balanceBefore={balanceBefore}
+                    total={grandTotal}
+                    paid={watchedPaid}
+                    onPaidChange={handlePaidChange}
+                    mode={watchedTransactionMode}
+                    onModeChange={(val) => {
+                        clearErrors("transactionMode");
+                        setValue("transactionMode", val, { shouldValidate: true });
+                    }}
+                    paidError={errors.paidAmount?.message}
+                    modeError={errors.transactionMode?.message}
+                />
             </FormSection>
 
             <FormSection title="Remarks & Dispatch Notes (Optional)" description="Max 250 characters">
@@ -1551,6 +1402,14 @@ export const Sale = ({ defaultTab = "invoices" }) => {
 
 
     // Handle form success/cancel
+    const handleDownloadInvoice = useCallback((sell) => {
+        toast.promise(downloadSaleInvoice(sell), {
+            loading: "Preparing invoice PDF...",
+            success: "Invoice PDF downloaded",
+            error: "PDF download failed. Try again or print from the preview",
+        });
+    }, []);
+
     const handleFormBack = useCallback(() => {
         setEditingSell(null);
         setActiveTab("invoices");
@@ -1593,6 +1452,7 @@ export const Sale = ({ defaultTab = "invoices" }) => {
                 <InvoicesList
                     onEditInvoice={handleEditFromGrid}
                     onViewInvoice={(invoice) => setViewingInvoice(invoice)}
+                    onDownloadInvoice={handleDownloadInvoice}
                 />
             ) : (
                 <AddInvoiceForm

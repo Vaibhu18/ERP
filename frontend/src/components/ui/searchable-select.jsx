@@ -78,7 +78,7 @@ export function SearchableSelect({
                 disabled={disabled}
                 onClick={handleToggle}
                 className={cn(
-                    "w-full h-10 px-3 py-2 rounded-lg border border-input bg-background text-sm text-foreground flex items-center justify-between text-left transition-all outline-none focus:border-ring focus:ring-3 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer shadow-xs hover:bg-muted/30",
+                    "w-full h-10 px-3 py-2 rounded-lg border border-input bg-background dark:bg-input/30 text-sm text-foreground flex items-center justify-between text-left transition-all outline-none focus:border-ring focus:ring-3 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer shadow-xs hover:bg-muted/30",
                     isOpen && "border-ring ring-3 ring-ring/50"
                 )}
             >
@@ -119,7 +119,7 @@ export function SearchableSelect({
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder={searchPlaceholder}
-                                className="w-full h-8 pl-8 pr-7 text-xs bg-background rounded-md border border-input text-foreground outline-none focus:border-ring"
+                                className="w-full h-8 pl-8 pr-7 text-xs bg-background dark:bg-input/30 rounded-md border border-input text-foreground outline-none focus:border-ring"
                                 onKeyDown={(e) => {
                                     if (e.key === "Escape") {
                                         setIsOpen(false);

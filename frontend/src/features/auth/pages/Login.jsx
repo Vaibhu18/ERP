@@ -74,21 +74,15 @@ const Login = () => {
     const onSubmit = async (values) => {
         try {
             await login(values);
-            toast.success("Welcome back!", {
+            toast.success("Welcome back", {
                 description: `Signed in to ${websiteName}`,
-                style: {
-                    color: "#15d47e",
-                },
             });
             // Back to the page that sent the user here (or the dashboard)
             navigate(getPostLoginPath(location), { replace: true });
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title, {
+            toast.error(title || "Sign-in failed", {
                 description: message,
-                style: {
-                    color: "#dc2626",
-                },
             });
         }
     };
@@ -191,9 +185,9 @@ const Login = () => {
                                         <button
                                             type="button"
                                             onClick={() =>
-                                                alert(
-                                                    "Contact your IT Administrator to reset your password."
-                                                )
+                                                toast.info("Password reset", {
+                                                    description: "Contact your IT administrator to reset your password.",
+                                                })
                                             }
                                             className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 transition-colors cursor-pointer"
                                         >

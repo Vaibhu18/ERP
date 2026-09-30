@@ -42,10 +42,32 @@ const paymentSchema = new mongoose.Schema(
             default: 0
         },
 
+        // Attendance breakdown behind totalPayableDays (snapshot at payment time, for the salary slip)
+        fullDays: {
+            type: Number,
+            min: [0, "Full days cannot be negative."],
+        },
+
+        halfDays: {
+            type: Number,
+            min: [0, "Half days cannot be negative."],
+        },
+
+        grossSalary: {
+            type: Number,
+            min: [0, "Gross salary cannot be negative."],
+        },
+
         advancedAmount: {
             type: Number,
             min: [0, "Advanced amount cannot be negative."],
             default: 0
+        },
+
+        // Employee's outstanding advance before this deduction (closing = this - advancedAmount)
+        advanceBalanceBefore: {
+            type: Number,
+            min: [0, "Advance balance cannot be negative."],
         },
 
         netPayableAmount: {

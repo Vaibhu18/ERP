@@ -24,7 +24,7 @@ const ProtectedRoutes = () => {
         <AppSidebar />
         <SidebarInset className="flex flex-1 flex-col min-w-0">
           <TopBar />
-          <main className="flex-1 min-w-0 p-4 md:p-6 px-2 sm:px-3 md:px-4 overflow-y-auto rounded-md bg-foreground/7 m-1">
+          <main className="flex-1 min-w-0 p-4 md:p-6 px-2 sm:px-3 md:px-4 overflow-y-auto rounded-md bg-foreground/7 dark:bg-sidebar m-1">
             <Outlet />
           </main>
         </SidebarInset>

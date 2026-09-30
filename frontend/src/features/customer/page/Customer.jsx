@@ -197,7 +197,7 @@ const CustomerList = ({ customerTypeFilter, onEditCustomer }) => {
                 });
             } catch (err) {
                 const { title, message } = errorFormatter(err);
-                toast.error(title, { description: message });
+                toast.error(title || "Something went wrong", { description: message });
             }
         },
         [toggleStatus]
@@ -210,7 +210,7 @@ const CustomerList = ({ customerTypeFilter, onEditCustomer }) => {
             toast.success(`${customerTypeFilter || "Customer"} directory refreshed`);
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title, { description: message });
+            toast.error(title || "Something went wrong", { description: message });
         }
     };
 
@@ -222,13 +222,13 @@ const CustomerList = ({ customerTypeFilter, onEditCustomer }) => {
             const id = deleteTarget._id || deleteTarget.id;
             const name = deleteTarget.farmerName || deleteTarget.companyName || "Customer";
             await deleteCustomer(id);
-            toast.success("Customer deleted successfully", {
+            toast.success("Customer deleted", {
                 description: `${name} has been removed.`,
             });
             setDeleteTarget(null);
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title, { description: message });
+            toast.error(title || "Something went wrong", { description: message });
         } finally {
             setIsDeleting(false);
         }
@@ -239,7 +239,7 @@ const CustomerList = ({ customerTypeFilter, onEditCustomer }) => {
         // Exactly what the table shows: farmer/party tab + search, column filters and sort
         const visibleRows = gridRef.current?.getVisibleRows?.() ?? rowData;
         if (!visibleRows || visibleRows.length === 0) {
-            toast.error("No data available to export.");
+            toast.error("No data available to export");
             return;
         }
 
@@ -248,6 +248,7 @@ const CustomerList = ({ customerTypeFilter, onEditCustomer }) => {
             const isFarmer = customerTypeFilter === "Farmer";
             const exportColumns = [
                 { header: "#", key: "index", type: "index", formatter: (_, __, i) => i + 1 },
+                { header: "Customer ID", key: "customerCode" },
                 ...(isFarmer
                     ? [{ header: "Farmer Name", key: "farmerName" }]
                     : [
@@ -292,9 +293,9 @@ const CustomerList = ({ customerTypeFilter, onEditCustomer }) => {
                 filters: [{ label: "Search", value: gridRef.current?.getSearchText?.() }],
             });
 
-            toast.success("Excel file exported successfully!");
+            toast.success("Excel file exported");
         } catch (err) {
-            toast.error("Export Failed", {
+            toast.error("Export failed", {
                 description: err?.message || "Could not generate Excel file.",
             });
         } finally {
@@ -392,6 +393,17 @@ const CustomerList = ({ customerTypeFilter, onEditCustomer }) => {
                         </button>
                     );
                 },
+            },
+
+            // Customer ID (e.g. SECUS001)
+            {
+                headerName: "Customer ID",
+                field: "customerCode",
+                width: 120,
+                minWidth: 105,
+                pinned: "left",
+                cellClass: "font-mono text-xs font-semibold text-primary",
+                valueFormatter: (params) => params.value || "—",
             },
 
             // Name (Farmer Name or Company Name)
@@ -665,20 +677,20 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
             if (isEditMode) {
                 const id = editingCustomer._id || editingCustomer.id;
                 await updateCustomer(id, payload);
-                toast.success("Customer updated successfully!", {
+                toast.success("Customer updated", {
                     description: `${payload.farmerName || payload.companyName} details have been updated.`,
                 });
                 setEditingCustomer(null);
             } else {
                 await addCustomer(payload);
-                toast.success("Customer created successfully!", {
+                toast.success("Customer created", {
                     description: `${payload.farmerName || payload.companyName} has been added to the system.`,
                 });
             }
             onSuccess(payload.customerType);
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title, { description: message });
+            toast.error(title || "Something went wrong", { description: message });
         }
     };
 

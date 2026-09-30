@@ -104,7 +104,7 @@ export const Overview = () => {
                 fetchTransactions(dateRange.startDate, dateRange.endDate),
                 getCustomerList(),
             ]);
-            toast.success("Account Overview Refreshed");
+            toast.success("Account overview refreshed");
         } catch (error) {
             toast.error("Failed to refresh account overview", {
                 description: error?.message,
@@ -181,7 +181,7 @@ export const Overview = () => {
                     { label: "Search", value: gridRef.current?.getSearchText?.() },
                 ],
             });
-            toast.success("Transactions exported successfully");
+            toast.success("Transactions exported");
         } catch (err) {
             toast.error("Export failed", { description: err.message });
         } finally {

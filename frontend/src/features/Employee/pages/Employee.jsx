@@ -106,7 +106,7 @@ const EmployeeDetails = ({ onEditEmployee }) => {
                 });
             } catch (err) {
                 const { title, message } = errorFormatter(err);
-                toast.error(title, { description: message });
+                toast.error(title || "Something went wrong", { description: message });
             }
         },
         [toggleStatus]
@@ -119,7 +119,7 @@ const EmployeeDetails = ({ onEditEmployee }) => {
             toast.success("Employee directory refreshed");
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title, { description: message });
+            toast.error(title || "Something went wrong", { description: message });
         }
     };
 
@@ -130,13 +130,13 @@ const EmployeeDetails = ({ onEditEmployee }) => {
         try {
             const id = deleteTarget._id || deleteTarget.id;
             await deleteEmployee(id);
-            toast.success("Employee deleted successfully", {
+            toast.success("Employee deleted", {
                 description: `${deleteTarget.name} has been removed.`,
             });
             setDeleteTarget(null);
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title, { description: message });
+            toast.error(title || "Something went wrong", { description: message });
         } finally {
             setIsDeleting(false);
         }
@@ -147,7 +147,7 @@ const EmployeeDetails = ({ onEditEmployee }) => {
         // Exactly what the table shows: search, column filters and sort
         const visibleEmployees = gridRef.current?.getVisibleRows?.() ?? employees;
         if (!visibleEmployees || visibleEmployees.length === 0) {
-            toast.error("No employee data to export.");
+            toast.error("No employee data to export");
             return;
         }
 
@@ -155,6 +155,7 @@ const EmployeeDetails = ({ onEditEmployee }) => {
         try {
             const exportColumns = [
                 { header: "#", key: "index", type: "index", formatter: (_, __, i) => i + 1 },
+                { header: "Employee ID", key: "employeeCode" },
                 { header: "Employee Name", key: "name" },
                 { header: "Type", key: "employeeType" },
                 { header: "Contact Number", key: "contact" },
@@ -198,9 +199,9 @@ const EmployeeDetails = ({ onEditEmployee }) => {
                 filters: [{ label: "Search", value: gridRef.current?.getSearchText?.() }],
             });
 
-            toast.success("Excel file exported successfully!");
+            toast.success("Excel file exported");
         } catch (err) {
-            toast.error("Export Failed", {
+            toast.error("Export failed", {
                 description: err?.message || "Could not generate Excel file.",
             });
         } finally {
@@ -318,6 +319,17 @@ const EmployeeDetails = ({ onEditEmployee }) => {
                         </span>
                     );
                 },
+            },
+
+            // Employee ID (e.g. SEEMP001)
+            {
+                headerName: "Employee ID",
+                field: "employeeCode",
+                width: 120,
+                minWidth: 105,
+                pinned: "left",
+                cellClass: "font-mono text-xs font-semibold text-primary",
+                valueFormatter: (params) => params.value || "—",
             },
 
             // Employee Name
@@ -638,20 +650,20 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
             if (isEditMode) {
                 const id = editingEmployee._id || editingEmployee.id;
                 await updateEmployee(id, payload);
-                toast.success("Employee updated successfully!", {
+                toast.success("Employee updated", {
                     description: `${values.name} details have been updated.`,
                 });
                 setEditingEmployee(null);
             } else {
                 await addEmployee(payload);
-                toast.success("Employee created successfully!", {
+                toast.success("Employee created", {
                     description: `${values.name} has been added to the system.`,
                 });
             }
             onSuccess();
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title, { description: message });
+            toast.error(title || "Something went wrong", { description: message });
         }
     };
 
@@ -745,7 +757,7 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                         <p className="mt-1 text-[11px] text-muted-foreground">
                             {employeeTypeValue === "Worker"
                                 ? "Workers are compensated on daily shift wage (Per Day rate required)."
-                                : "Cleaners are compensated via monthly fixed payroll."}
+                                : "Cleaners are paid as a team for scrap cleaned (kg × rate) from Scrap Cleaning."}
                         </p>
                     </div>
 
@@ -1026,7 +1038,7 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                         </div>
                         {employeeTypeValue === "Cleaner" ? (
                             <p className="mt-1 text-[11px] text-muted-foreground">
-                                Per day wage is not applicable for Cleaners (Handled via fixed monthly payroll).
+                                Per day wage is not applicable for Cleaners (paid as a team from Scrap Cleaning).
                             </p>
                         ) : errors.perDay ? (
                             <FieldError>

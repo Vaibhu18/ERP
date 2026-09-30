@@ -99,16 +99,14 @@ export const ProductionPage = () => {
     const fetchProductionData = useCallback(
         async (customStart = startDate, customEnd = endDate) => {
             if (!customStart || !customEnd) {
-                toast.error("Invalid Date Range", {
+                toast.error("Invalid date range", {
                     description: "Please select both From and To dates.",
-                    style: { color: "#dc2626" },
                 });
                 return;
             }
             if (customStart > customEnd) {
-                toast.error("Invalid Date Range", {
+                toast.error("Invalid date range", {
                     description: "From date must be before or equal to To date.",
-                    style: { color: "#dc2626" },
                 });
                 return;
             }
@@ -116,9 +114,8 @@ export const ProductionPage = () => {
                 await getProductionList({ startDate: customStart, endDate: customEnd });
             } catch (err) {
                 const { title, message } = errorFormatter(err);
-                toast.error(title || "Failed to Load Productions", {
+                toast.error(title || "Failed to load productions", {
                     description: message,
-                    style: { color: "#dc2626" },
                 });
             }
         },
@@ -276,15 +273,13 @@ export const ProductionPage = () => {
             if (editingProduction) {
                 const id = editingProduction._id || editingProduction.id;
                 await updateProduction(id, payload);
-                toast.success("Production Updated", {
+                toast.success("Production updated", {
                     description: `Production record for "${selectedProdName}" updated successfully.`,
-                    style: { color: "#16a34a" },
                 });
             } else {
                 await addProduction(payload);
-                toast.success("Production Logged", {
+                toast.success("Production logged", {
                     description: `New ${formData.shift} shift production for "${selectedProdName}" recorded.`,
-                    style: { color: "#16a34a" },
                 });
             }
 
@@ -302,9 +297,8 @@ export const ProductionPage = () => {
             fetchProductionData();
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title || "Submission Failed", {
+            toast.error(title || "Submission failed", {
                 description: message,
-                style: { color: "#dc2626" },
             });
         } finally {
             setIsSubmitting(false);
@@ -360,10 +354,10 @@ export const ProductionPage = () => {
                 ],
             });
 
-            toast.success("Excel Export Ready", { description: `${rows.length} production records exported.` });
+            toast.success("Excel file exported", { description: `${rows.length} production records exported.` });
         } catch (err) {
             console.error("Production export error:", err);
-            toast.error("Export Failed", { description: "Unable to generate Excel file." });
+            toast.error("Export failed", { description: "Unable to generate Excel file." });
         } finally {
             setIsExporting(false);
         }

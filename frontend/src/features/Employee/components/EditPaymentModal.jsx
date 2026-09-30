@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { paymentService } from "../payroll.service";
 import { errorFormatter } from "@/utils/errorFormatter";
-import { formatMonthLabel } from "../utils/salarySlipPdf";
+import { formatMonthLabel } from "../utils/salarySlip";
 
 import { FormLabel } from "@/components/form/Field";
 const EditPaymentForm = ({ paymentRecord, onClose, onUpdateSuccess }) => {
@@ -87,18 +87,16 @@ const EditPaymentForm = ({ paymentRecord, onClose, onUpdateSuccess }) => {
 
             await paymentService.updatePayment(paymentId, payload);
 
-            toast.success("Payment Record Updated", {
+            toast.success("Payment record updated", {
                 description: `Payment details for ${empName} successfully updated.`,
-                style: { color: "#16a34a" },
             });
 
             onUpdateSuccess?.();
             onClose();
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title || "Update Failed", {
+            toast.error(title || "Update failed", {
                 description: message,
-                style: { color: "#dc2626" },
             });
         } finally {
             setIsSubmitting(false);

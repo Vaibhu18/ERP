@@ -1,698 +1,222 @@
 import mongoose from "mongoose";
-import Account from "../models/account.model.js";
 import Customer from "../models/customer.model.js";
 import Purchase from "../models/purchase.model.js";
-import Transaction from "../models/transaction.model.js";
 import { normalizeToUtcMidnight, parseAndValidateDateRange } from "../utils/date.js";
 import { errorResponse, successResponse } from "../utils/response.js";
+import { HttpError, withTransaction } from "../utils/transaction.js";
+import { postLedgerEntry, reverseLedgerEntry, round2 } from "../services/ledger.service.js";
+import { nextDocumentNumber } from "../services/documentNumber.service.js";
+import {
+    assertCanModify,
+    recordBillCash,
+    removeBillCash,
+    resolvePaidAmount,
+    revertLegacyBill,
+    sendError,
+    withPaymentSummaries,
+} from "../services/bill.service.js";
 
 /**
- * Calculates financial balance deltas and transaction requirements for a purchase.
+ * Purchase bill workflow (bill-wise settlement, see services/ledger.service.js):
+ *
+ *   bill total  = Σ(qty × rate + GST) − discount
+ *   paidAmount  = money paid to the party on the bill now (0 … any amount)
+ *   ledger      = −(bill total − paidAmount) on the party
+ *
+ * e.g. purchase 5,000, paid 3,000 → payable 2,000. The party's existing receivable (they owe us)
+ * is set off first: receivable 5,000 → purchase 3,000 on credit → receivable 2,000, and the
+ * sale that created the receivable stays open for the rest. Settled bills are locked.
  */
-export const calculatePurchaseSettlement = (customer, totalAmount, isPaid, transactionMode, remark) => {
-    let rawRec = Number((Number(customer.receivableAmount) || 0).toFixed(2));
-    let rawPay = Number((Number(customer.payableAmount) || 0).toFixed(2));
 
-    // Resolve legacy dual balances to net
-    if (rawRec > 0 && rawPay > 0) {
-        if (rawRec >= rawPay) {
-            rawRec = Number((rawRec - rawPay).toFixed(2));
-            rawPay = 0;
-        } else {
-            rawPay = Number((rawPay - rawRec).toFixed(2));
-            rawRec = 0;
-        }
-    }
-
-    const initialRec = rawRec;
-    const initialPay = rawPay;
-
-    let finalCustRec = 0;
-    let finalCustPay = 0;
-    let accountBalanceChange = 0;
-    let accountRecChange = 0;
-    let accountPayChange = 0;
-    let transactionData = null;
-
-    if (initialRec > 0) {
-        // Case 1: Customer has prior Receivable
-        if (!isPaid) {
-            const offset = Number(Math.min(initialRec, totalAmount).toFixed(2));
-            const remaining = Number((totalAmount - offset).toFixed(2));
-
-            finalCustRec = Number((initialRec - offset).toFixed(2));
-            finalCustPay = Number((initialPay + remaining).toFixed(2));
-
-            accountBalanceChange = 0;
-            accountRecChange = -offset;
-            accountPayChange = +remaining;
-            transactionData = null;
-        } else {
-            finalCustRec = 0;
-            finalCustPay = initialPay; // 0
-            accountRecChange = -initialRec;
-            accountPayChange = 0;
-
-            if (initialRec > totalAmount) {
-                const cashDiff = Number((initialRec - totalAmount).toFixed(2));
-                accountBalanceChange = +cashDiff;
-                transactionData = {
-                    transactionType: "Credit",
-                    totalAmount: cashDiff,
-                    remark: remark || "Purchase settlement - customer paid remaining balance",
-                };
-            } else if (initialRec < totalAmount) {
-                const cashDiff = Number((totalAmount - initialRec).toFixed(2));
-                accountBalanceChange = -cashDiff;
-                transactionData = {
-                    transactionType: "Debit",
-                    totalAmount: cashDiff,
-                    remark: remark || "Purchase payment - settled remaining balance",
-                };
-            } else {
-                accountBalanceChange = 0;
-                transactionData = null;
-            }
-        }
-    } else {
-        // Case 2: Customer has prior Payable or Zero Balance
-        if (!isPaid) {
-            finalCustRec = 0;
-            finalCustPay = Number((initialPay + totalAmount).toFixed(2));
-
-            accountBalanceChange = 0;
-            accountRecChange = 0;
-            accountPayChange = +totalAmount;
-            transactionData = null;
-        } else {
-            finalCustRec = 0;
-            finalCustPay = initialPay;
-
-            if (totalAmount > 0) {
-                accountBalanceChange = -totalAmount;
-                accountRecChange = 0;
-                accountPayChange = 0;
-                transactionData = {
-                    transactionType: "Debit",
-                    totalAmount,
-                    remark: remark || "Purchase payment",
-                };
-            } else {
-                accountBalanceChange = 0;
-                accountRecChange = 0;
-                accountPayChange = 0;
-                transactionData = null;
-            }
-        }
-    }
-
-    return {
-        initialRec,
-        initialPay,
-        finalCustRec,
-        finalCustPay,
-        accountBalanceChange,
-        accountRecChange,
-        accountPayChange,
-        transactionData,
-    };
+const POPULATE_CUSTOMER = {
+    path: "custId",
+    select: "farmerName companyName ownerName contact address customerType gstin receivableAmount payableAmount",
 };
 
-/**
- * Completely reverts the financial impact of an existing purchase.
- */
-export const revertPurchaseSettlement = async (existingPurchase, userId) => {
-    const oldCustId = existingPurchase.custId?._id?.toString() || existingPurchase.custId?.toString();
-    const oldSettlement = existingPurchase.settlement || {};
+const buildLines = (products, billType) => {
+    let rawTotal = 0;
+    const lines = products.map((item) => {
+        const amount = Number(item.amount) || 0;
+        const rate = Number(item.rate) || 0;
+        const cgst = billType === "GST" ? Number(item.cgst ?? item.CGST ?? 0) : 0;
+        const sgst = billType === "GST" ? Number(item.sgst ?? item.SGST ?? 0) : 0;
+        const subTotal = round2(amount * rate);
+        const total = round2(subTotal + (subTotal * cgst) / 100 + (subTotal * sgst) / 100);
+        rawTotal += total;
+        return { productName: item.productName, amount, rate, cgst, sgst, subTotal, total };
+    });
+    return { lines, rawTotal: round2(rawTotal) };
+};
 
-    let oldTransaction = null;
-    if (oldSettlement.transactionId) {
-        oldTransaction = await Transaction.findById(oldSettlement.transactionId);
-    } else {
-        oldTransaction = await Transaction.findOne({
-            custId: oldCustId,
-            date: existingPurchase.date,
-            createdBy: existingPurchase.createdBy,
-        });
+const applyPurchase = async ({ purchase, body, userId, session }) => {
+    const date = normalizeToUtcMidnight(body.date);
+    if (!date) throw new HttpError(400, "INVALID_DATE", "Please provide a valid date.");
+
+    const customer = await Customer.findOne({ _id: body.custId, isDelete: false, isActive: true }).session(session);
+    if (!customer) throw new HttpError(404, "CUSTOMER_NOT_FOUND", "Customer not found or inactive.");
+
+    const billType = body.billType || purchase.billType || "Normal";
+    const { lines, rawTotal } = buildLines(body.products, billType);
+    const discount = round2(body.discount || 0);
+    const totalAmount = round2(Math.max(0, rawTotal - discount));
+    const paidAmount = resolvePaidAmount(body, "PURCHASE", customer, totalAmount);
+    if (paidAmount > 0 && !body.transactionMode) {
+        throw new HttpError(400, "VALIDATION_ERROR", "Payment mode is required when an amount is paid.");
     }
 
-    let revCustRec = -(oldSettlement.customerReceivableChange || 0);
-    let revCustPay = -(oldSettlement.customerPayableChange || 0);
-    let revAcctBal = -(oldSettlement.accountBalanceChange || 0);
-    let revAcctRec = -(oldSettlement.accountReceivableChange || 0);
-    let revAcctPay = -(oldSettlement.accountPayableChange || 0);
+    const duplicate = await Purchase.findOne({ _id: { $ne: purchase._id }, date, custId: body.custId, totalAmount, createdBy: userId }).session(session);
+    if (duplicate) throw new HttpError(409, "ALREADY_EXISTS", "A purchase with these details already exists on this date.");
 
-    // Fallback if legacy record had no settlement object saved
-    if (
-        !oldSettlement.customerReceivableChange &&
-        !oldSettlement.customerPayableChange &&
-        !oldSettlement.accountBalanceChange &&
-        !oldSettlement.accountRecChange &&
-        !oldSettlement.accountPayChange
-    ) {
-        if (existingPurchase.isPaid) {
-            if (oldTransaction) {
-                if (oldTransaction.transactionType === "Credit") {
-                    revAcctBal = -oldTransaction.totalAmount;
-                    revCustRec = +(existingPurchase.totalAmount + oldTransaction.totalAmount);
-                    revAcctRec = +(existingPurchase.totalAmount + oldTransaction.totalAmount);
-                } else {
-                    revAcctBal = +oldTransaction.totalAmount;
-                    revCustRec = +(existingPurchase.totalAmount - oldTransaction.totalAmount);
-                    revAcctRec = +(existingPurchase.totalAmount - oldTransaction.totalAmount);
-                }
-            } else {
-                revCustRec = +existingPurchase.totalAmount;
-                revAcctRec = +existingPurchase.totalAmount;
-            }
-        } else {
-            revCustPay = -existingPurchase.totalAmount;
-            revAcctPay = -existingPurchase.totalAmount;
-        }
+    Object.assign(purchase, {
+        date,
+        custId: body.custId,
+        billType,
+        products: lines,
+        discount,
+        totalAmount,
+        paidAmount,
+        transactionMode: paidAmount > 0 ? body.transactionMode : undefined,
+        remark: body.remark || "",
+        createdBy: purchase.createdBy || userId,
+    });
+
+    // Sequential bill number (SEPB001…) issued once; kept when the bill is edited
+    if (!purchase.billNo) purchase.billNo = await nextDocumentNumber("PURCHASE_BILL", session);
+
+    const cash = await recordBillCash({ kind: "PURCHASE", doc: purchase, paid: paidAmount, mode: body.transactionMode, date, userId, session });
+    const entry = await postLedgerEntry({
+        customer,
+        docType: "PURCHASE",
+        docId: purchase._id,
+        docNo: purchase.billNo,
+        date,
+        amount: totalAmount,
+        paidAmount,
+        note: body.remark,
+        userId,
+        session,
+    });
+
+    purchase.ledgerEntryId = entry._id;
+    purchase.isPaid = entry.outstanding >= 0;
+    purchase.settlement = { transactionId: cash?._id || null };
+    await purchase.save({ session });
+    return purchase;
+};
+
+const unapplyPurchase = async ({ purchase, userId, session }) => {
+    if (!purchase.ledgerEntryId) {
+        await revertLegacyBill({ kind: "PURCHASE", doc: purchase, userId, session, restock: false });
+        return;
     }
+    await reverseLedgerEntry(purchase.ledgerEntryId, { label: "purchase bill", userId, session });
+    await removeBillCash({ kind: "PURCHASE", doc: purchase, userId, session });
+};
 
-    // 1. Revert Old Customer balances
-    const oldCustomer = await Customer.findById(oldCustId);
-    if (oldCustomer) {
-        oldCustomer.receivableAmount = Math.max(0, Number((Number(oldCustomer.receivableAmount || 0) + revCustRec).toFixed(2)));
-        oldCustomer.payableAmount = Math.max(0, Number((Number(oldCustomer.payableAmount || 0) + revCustPay).toFixed(2)));
-        await oldCustomer.save();
-    }
-
-    // 2. Revert Account increments
-    const revInc = {};
-    if (revAcctBal !== 0) revInc.balance = revAcctBal;
-    if (revAcctRec !== 0) revInc.receivableAmount = revAcctRec;
-    if (revAcctPay !== 0) revInc.payableAmount = revAcctPay;
-
-    if (Object.keys(revInc).length > 0) {
-        await Account.findOneAndUpdate(
-            {},
-            { $inc: revInc, $set: { updatedBy: userId } },
-            { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
-        );
-    }
-
-    // 3. Delete Old Transaction
-    if (oldTransaction?._id) {
-        await Transaction.findByIdAndDelete(oldTransaction._id);
-    }
-
-    return {
-        oldCustId,
-        revCustRec,
-        revCustPay,
-        revAcctBal,
-        revAcctRec,
-        revAcctPay,
-        deletedTransaction: oldTransaction,
-    };
+const respondWithPurchase = async (res, status, message, purchaseId) => {
+    const purchase = await Purchase.findById(purchaseId).populate(POPULATE_CUSTOMER).lean();
+    const [withPayment] = await withPaymentSummaries([purchase], "PURCHASE");
+    return successResponse(res, status, message, { purchase: withPayment });
 };
 
 export const addPurchase = async (req, res) => {
-    let customerModified = false;
-    let accountModified = false;
-    let createdTransaction = null;
-    let createdPurchase = null;
-
-    let initialRec = 0;
-    let initialPay = 0;
-    let accountBalanceChange = 0;
-    let accountRecChange = 0;
-    let accountPayChange = 0;
-
     const userId = req.user?._id || req.userId;
-
     try {
-        const { date, custId, billType, products, discount, isPaid, transactionMode, remark } = req.body;
-        const currentBillType = billType || "Normal";
-
-        const normalizedDate = normalizeToUtcMidnight(date);
-        if (!normalizedDate) {
-            return errorResponse(res, 400, "INVALID_DATE", "Please provide a valid date.");
-        }
-
-        const customer = await Customer.findOne({ _id: custId, isDelete: false, isActive: true });
-        if (!customer) {
-            return errorResponse(res, 404, "CUSTOMER_NOT_FOUND", "Customer not found or inactive.");
-        }
-
-        // Calculate item totals and raw bill total
-        let rawTotal = 0;
-        const processedProducts = products.map((item) => {
-            const itemAmount = Number(item.amount) || 0;
-            const itemRate = Number(item.rate) || 0;
-            const itemCgst = currentBillType === "GST" ? Number(item.cgst ?? item.CGST ?? 0) : 0;
-            const itemSgst = currentBillType === "GST" ? Number(item.sgst ?? item.SGST ?? 0) : 0;
-            const subTotal = Number((itemAmount * itemRate).toFixed(2));
-            const cgstAmount = Number(((subTotal * itemCgst) / 100).toFixed(2));
-            const sgstAmount = Number(((subTotal * itemSgst) / 100).toFixed(2));
-            const itemTotal = Number((subTotal + cgstAmount + sgstAmount).toFixed(2));
-            rawTotal += itemTotal;
-            return {
-                productName: item.productName,
-                amount: itemAmount,
-                rate: itemRate,
-                cgst: itemCgst,
-                sgst: itemSgst,
-                subTotal: subTotal,
-                total: itemTotal,
-            };
-        });
-
-        const discountAmount = Number(Number(discount || 0).toFixed(2));
-        const totalAmount = Number(Math.max(0, rawTotal - discountAmount).toFixed(2));
-
-        // Duplicate purchase prevention
-        const isAlreadyPurchase = await Purchase.findOne({
-            date: normalizedDate,
-            custId,
-            totalAmount,
-            createdBy: userId,
-        });
-
-        if (isAlreadyPurchase) {
-            return errorResponse(res, 409, "ALREADY_EXISTS", "A purchase with these details already exists on this date.");
-        }
-
-        // Run settlement calculation
-        const settlement = calculatePurchaseSettlement(customer, totalAmount, isPaid, transactionMode, remark);
-        initialRec = settlement.initialRec;
-        initialPay = settlement.initialPay;
-        accountBalanceChange = settlement.accountBalanceChange;
-        accountRecChange = settlement.accountRecChange;
-        accountPayChange = settlement.accountPayChange;
-
-        // 1. Update Customer
-        customer.receivableAmount = settlement.finalCustRec;
-        customer.payableAmount = settlement.finalCustPay;
-        await customer.save();
-        customerModified = true;
-
-        // 2. Update Account
-        const incFields = {};
-        if (accountBalanceChange !== 0) incFields.balance = accountBalanceChange;
-        if (accountRecChange !== 0) incFields.receivableAmount = accountRecChange;
-        if (accountPayChange !== 0) incFields.payableAmount = accountPayChange;
-
-        if (Object.keys(incFields).length > 0) {
-            await Account.findOneAndUpdate(
-                {},
-                {
-                    $inc: incFields,
-                    $set: { updatedBy: userId },
-                },
-                { upsert: true, returnDocument: "after", setDefaultsOnInsert: true, runValidators: true }
-            );
-            accountModified = true;
-        }
-
-        // 3. Create Transaction if cash was moved
-        if (settlement.transactionData && settlement.transactionData.totalAmount > 0) {
-            createdTransaction = await Transaction.create({
-                date: normalizedDate,
-                custId,
-                totalAmount: settlement.transactionData.totalAmount,
-                transactionMode: transactionMode || "Cash",
-                transactionType: settlement.transactionData.transactionType,
-                remark: settlement.transactionData.remark,
-                createdBy: userId,
-            });
-        }
-
-        // 4. Create Purchase Bill with settlement metadata
-        createdPurchase = await Purchase.create({
-            date: normalizedDate,
-            custId,
-            billType: currentBillType,
-            products: processedProducts,
-            discount: discountAmount,
-            totalAmount,
-            isPaid,
-            transactionMode: isPaid ? transactionMode : undefined,
-            remark: remark || "",
-            settlement: {
-                customerReceivableChange: Number((settlement.finalCustRec - initialRec).toFixed(2)),
-                customerPayableChange: Number((settlement.finalCustPay - initialPay).toFixed(2)),
-                accountBalanceChange,
-                accountReceivableChange: accountRecChange,
-                accountPayableChange: accountPayChange,
-                transactionId: createdTransaction?._id || null,
-            },
-            createdBy: userId,
-        });
-
-        await createdPurchase.populate("custId", "farmerName companyName ownerName contact address customerType");
-
-        return successResponse(res, 201, "Purchase added successfully.", {
-            purchase: createdPurchase,
-            transaction: createdTransaction || null,
-        });
+        const purchase = await withTransaction((session) =>
+            applyPurchase({ purchase: new Purchase(), body: req.body, userId, session })
+        );
+        return respondWithPurchase(res, 201, "Purchase added successfully.", purchase._id);
     } catch (error) {
-        console.error("Add Purchase Error: ", error?.message || error);
-
-        // Compensating rollback
-        try {
-            if (createdPurchase?._id) {
-                await Purchase.findByIdAndDelete(createdPurchase._id);
-            }
-
-            if (createdTransaction?._id) {
-                await Transaction.findByIdAndDelete(createdTransaction._id);
-            }
-
-            if (accountModified) {
-                const reverseInc = {};
-                if (accountBalanceChange !== 0) reverseInc.balance = -accountBalanceChange;
-                if (accountRecChange !== 0) reverseInc.receivableAmount = -accountRecChange;
-                if (accountPayChange !== 0) reverseInc.payableAmount = -accountPayChange;
-
-                if (Object.keys(reverseInc).length > 0) {
-                    await Account.updateOne({}, { $inc: reverseInc, $set: { updatedBy: userId } });
-                }
-            }
-
-            if (customerModified && req.body.custId) {
-                await Customer.findByIdAndUpdate(req.body.custId, {
-                    $set: {
-                        receivableAmount: initialRec,
-                        payableAmount: initialPay,
-                    },
-                });
-            }
-        } catch (rollbackError) {
-            console.error("CRITICAL: Purchase rollback failed: ", rollbackError?.message || rollbackError);
-        }
-
-        if (error?.code === 11000) {
-            return errorResponse(res, 409, "ALREADY_EXISTS", "A duplicate entry already exists.");
-        }
-
-        return errorResponse(res, 500, "INTERNAL_SERVER_ERROR", error?.message || "Something went wrong.");
+        return sendError(res, error, "Add Purchase");
     }
 };
 
 export const updatePurchase = async (req, res) => {
-    const { purchaseId } = req.params;
+    const purchaseId = req.params.purchaseId || req.params.id;
     const userId = req.user?._id || req.userId;
-
     if (!mongoose.Types.ObjectId.isValid(purchaseId)) {
         return errorResponse(res, 400, "INVALID_ID", "Invalid purchase ID provided.");
     }
 
-    let existingPurchase = null;
-    let oldReversalSnapshot = null;
+    try {
+        await withTransaction(async (session) => {
+            const purchase = await Purchase.findById(purchaseId).session(session);
+            if (!purchase) throw new HttpError(404, "PURCHASE_NOT_FOUND", "Purchase bill not found.");
+            assertCanModify(purchase, userId, "purchase bill", "update");
+
+            await unapplyPurchase({ purchase, userId, session });
+            await applyPurchase({ purchase, body: req.body, userId, session });
+        });
+        return respondWithPurchase(res, 200, "Purchase updated successfully.", purchaseId);
+    } catch (error) {
+        return sendError(res, error, "Update Purchase");
+    }
+};
+
+export const deletePurchase = async (req, res) => {
+    const purchaseId = req.params.purchaseId || req.params.id;
+    const userId = req.user?._id || req.userId;
+    if (!mongoose.Types.ObjectId.isValid(purchaseId)) {
+        return errorResponse(res, 400, "INVALID_ID", "Invalid purchase ID provided.");
+    }
 
     try {
-        const { date, custId, billType, products, discount, isPaid, transactionMode, remark } = req.body;
+        await withTransaction(async (session) => {
+            const purchase = await Purchase.findById(purchaseId).session(session);
+            if (!purchase) throw new HttpError(404, "PURCHASE_NOT_FOUND", "Purchase bill not found.");
+            assertCanModify(purchase, userId, "purchase bill", "delete");
 
-        const normalizedDate = normalizeToUtcMidnight(date);
-        if (!normalizedDate) {
-            return errorResponse(res, 400, "INVALID_DATE", "Please provide a valid date.");
-        }
-
-        existingPurchase = await Purchase.findById(purchaseId);
-        if (!existingPurchase) {
-            return errorResponse(res, 404, "PURCHASE_NOT_FOUND", "Purchase bill not found.");
-        }
-
-        const currentBillType = billType || existingPurchase.billType || "Normal";
-
-        // Security Check 1: Only the user who created the bill can update it
-        const billCreatorId = existingPurchase.createdBy?.toString();
-        const requestingUserId = userId?.toString();
-
-        if (!billCreatorId || billCreatorId !== requestingUserId) {
-            return errorResponse(res, 403, "FORBIDDEN", "You are not authorized to update this purchase bill. Only the creator can update it.");
-        }
-
-        // Security Check 2: Bill can only be edited within 2 days of creation (max 48 hours)
-        const billCreationTime = new Date(existingPurchase.createdAt || existingPurchase.date).getTime();
-        const MAX_EDIT_WINDOW_MS = 2 * 24 * 60 * 60 * 1000; // 2 days in milliseconds
-
-        if (Date.now() - billCreationTime > MAX_EDIT_WINDOW_MS) {
-            return errorResponse(res, 403, "BILL_LOCKED", "This purchase bill is locked and cannot be updated after 2 days from creation.");
-        }
-
-        const targetCustomer = await Customer.findOne({ _id: custId, isDelete: false, isActive: true });
-        if (!targetCustomer) {
-            return errorResponse(res, 404, "CUSTOMER_NOT_FOUND", "Target customer not found or inactive.");
-        }
-
-        // Calculate new item totals and net bill total
-        let rawTotal = 0;
-        const processedProducts = products.map((item) => {
-            const itemAmount = Number(item.amount) || 0;
-            const itemRate = Number(item.rate) || 0;
-            const itemCgst = currentBillType === "GST" ? Number(item.cgst ?? item.CGST ?? 0) : 0;
-            const itemSgst = currentBillType === "GST" ? Number(item.sgst ?? item.SGST ?? 0) : 0;
-            const subTotal = Number((itemAmount * itemRate).toFixed(2));
-            const cgstAmount = Number(((subTotal * itemCgst) / 100).toFixed(2));
-            const sgstAmount = Number(((subTotal * itemSgst) / 100).toFixed(2));
-            const itemTotal = Number((subTotal + cgstAmount + sgstAmount).toFixed(2));
-            rawTotal += itemTotal;
-            return {
-                productName: item.productName,
-                amount: itemAmount,
-                rate: itemRate,
-                cgst: itemCgst,
-                sgst: itemSgst,
-                subTotal: subTotal,
-                total: itemTotal,
-            };
+            await unapplyPurchase({ purchase, userId, session });
+            await Purchase.deleteOne({ _id: purchase._id }).session(session);
         });
-
-        const discountAmount = Number(Number(discount || 0).toFixed(2));
-        const totalAmount = Number(Math.max(0, rawTotal - discountAmount).toFixed(2));
-
-        // Duplicate purchase prevention (exclude current bill)
-        const isDuplicate = await Purchase.findOne({
-            _id: { $ne: purchaseId },
-            date: normalizedDate,
-            custId,
-            totalAmount,
-            createdBy: userId,
-        });
-
-        if (isDuplicate) {
-            return errorResponse(res, 409, "ALREADY_EXISTS", "Another purchase with these details already exists on this date.");
-        }
-
-        // =========================================================================================
-        // PHASE 1: REVERT OLD PURCHASE STATE
-        // =========================================================================================
-        oldReversalSnapshot = await revertPurchaseSettlement(existingPurchase, userId);
-
-        // =========================================================================================
-        // PHASE 2: APPLY NEW PURCHASE STATE
-        // =========================================================================================
-        // Re-fetch target customer to get fresh balances after Phase 1 reversal
-        const freshTargetCustomer = await Customer.findById(custId);
-
-        const settlement = calculatePurchaseSettlement(freshTargetCustomer, totalAmount, isPaid, transactionMode, remark);
-
-        // 1. Update Target Customer
-        freshTargetCustomer.receivableAmount = settlement.finalCustRec;
-        freshTargetCustomer.payableAmount = settlement.finalCustPay;
-        await freshTargetCustomer.save();
-
-        // 2. Update Account
-        const incFields = {};
-        if (settlement.accountBalanceChange !== 0) incFields.balance = settlement.accountBalanceChange;
-        if (settlement.accountRecChange !== 0) incFields.receivableAmount = settlement.accountRecChange;
-        if (settlement.accountPayChange !== 0) incFields.payableAmount = settlement.accountPayChange;
-
-        if (Object.keys(incFields).length > 0) {
-            await Account.findOneAndUpdate(
-                {},
-                {
-                    $inc: incFields,
-                    $set: { updatedBy: userId },
-                },
-                { upsert: true, returnDocument: "after", setDefaultsOnInsert: true, runValidators: true }
-            );
-        }
-
-        // 3. Create New Transaction if cash was moved
-        let newTransaction = null;
-        if (settlement.transactionData && settlement.transactionData.totalAmount > 0) {
-            newTransaction = await Transaction.create({
-                date: normalizedDate,
-                custId,
-                totalAmount: settlement.transactionData.totalAmount,
-                transactionMode: transactionMode || "Cash",
-                transactionType: settlement.transactionData.transactionType,
-                remark: settlement.transactionData.remark,
-                createdBy: userId,
-            });
-        }
-
-        // 4. Update Existing Purchase Document
-        existingPurchase.date = normalizedDate;
-        existingPurchase.custId = custId;
-        existingPurchase.billType = currentBillType;
-        existingPurchase.products = processedProducts;
-        existingPurchase.discount = discountAmount;
-        existingPurchase.totalAmount = totalAmount;
-        existingPurchase.isPaid = isPaid;
-        existingPurchase.transactionMode = isPaid ? transactionMode : undefined;
-        existingPurchase.remark = remark || "";
-        existingPurchase.settlement = {
-            customerReceivableChange: Number((settlement.finalCustRec - settlement.initialRec).toFixed(2)),
-            customerPayableChange: Number((settlement.finalCustPay - settlement.initialPay).toFixed(2)),
-            accountBalanceChange: settlement.accountBalanceChange,
-            accountReceivableChange: settlement.accountRecChange,
-            accountPayableChange: settlement.accountPayChange,
-            transactionId: newTransaction?._id || null,
-        };
-
-        await existingPurchase.save();
-        await existingPurchase.populate("custId", "farmerName companyName ownerName contact address customerType");
-
-        return successResponse(res, 200, "Purchase updated successfully.", {
-            purchase: existingPurchase,
-            transaction: newTransaction || null,
-        });
+        return successResponse(res, 200, "Purchase bill deleted successfully and ledger changes reverted.");
     } catch (error) {
-        console.error("Update Purchase Error: ", error?.message || error);
-
-        // Compensating rollback for update failure
-        try {
-            if (oldReversalSnapshot && existingPurchase) {
-                // Restore old state back
-                const oldCustomer = await Customer.findById(oldReversalSnapshot.oldCustId);
-                if (oldCustomer) {
-                    oldCustomer.receivableAmount = Math.max(0, Number((Number(oldCustomer.receivableAmount || 0) - oldReversalSnapshot.revCustRec).toFixed(2)));
-                    oldCustomer.payableAmount = Math.max(0, Number((Number(oldCustomer.payableAmount || 0) - oldReversalSnapshot.revCustPay).toFixed(2)));
-                    await oldCustomer.save();
-                }
-
-                const restoreAcctInc = {};
-                if (oldReversalSnapshot.revAcctBal !== 0) restoreAcctInc.balance = -oldReversalSnapshot.revAcctBal;
-                if (oldReversalSnapshot.revAcctRec !== 0) restoreAcctInc.receivableAmount = -oldReversalSnapshot.revAcctRec;
-                if (oldReversalSnapshot.revAcctPay !== 0) restoreAcctInc.payableAmount = -oldReversalSnapshot.revAcctPay;
-
-                if (Object.keys(restoreAcctInc).length > 0) {
-                    await Account.updateOne({}, { $inc: restoreAcctInc, $set: { updatedBy: userId } });
-                }
-
-                if (oldReversalSnapshot.deletedTransaction) {
-                    const dt = oldReversalSnapshot.deletedTransaction;
-                    await Transaction.create({
-                        _id: dt._id,
-                        date: dt.date,
-                        custId: dt.custId,
-                        totalAmount: dt.totalAmount,
-                        transactionMode: dt.transactionMode,
-                        transactionType: dt.transactionType,
-                        remark: dt.remark,
-                        createdBy: dt.createdBy,
-                    });
-                }
-            }
-        } catch (rollbackError) {
-            console.error("CRITICAL: Update Purchase rollback failed: ", rollbackError?.message || rollbackError);
-        }
-
-        if (error?.code === 11000) {
-            return errorResponse(res, 409, "ALREADY_EXISTS", "A duplicate entry already exists.");
-        }
-
-        return errorResponse(res, 500, "INTERNAL_SERVER_ERROR", error?.message || "Something went wrong.");
+        return sendError(res, error, "Delete Purchase");
     }
 };
 
 export const getPurchases = async (req, res) => {
     try {
         const { startDate, endDate } = req.query;
-
-        const dateRangeResult = parseAndValidateDateRange(startDate, endDate);
-        if (dateRangeResult.error) {
-            const { status, code, message } = dateRangeResult.error;
+        const range = parseAndValidateDateRange(startDate, endDate);
+        if (range.error) {
+            const { status, code, message } = range.error;
             return errorResponse(res, status, code, message);
         }
 
-        const { start, end } = dateRangeResult;
-
-        const purchases = await Purchase.find({ date: { $gte: start, $lte: end } })
-            .populate("custId", "farmerName companyName ownerName contact address customerType")
+        const purchases = await Purchase.find({ date: { $gte: range.start, $lte: range.end } })
+            .populate(POPULATE_CUSTOMER)
             .populate("createdBy", "name email role")
             .populate("settlement.transactionId")
             .sort({ date: -1, createdAt: -1 })
             .lean();
 
-        return successResponse(res, 200, "Purchases fetched successfully.", { purchases });
+        return successResponse(res, 200, "Purchases fetched successfully.", {
+            purchases: await withPaymentSummaries(purchases, "PURCHASE"),
+        });
     } catch (error) {
-        console.error("Get Purchases Error: ", error?.message || error);
-        return errorResponse(res, 500, "INTERNAL_SERVER_ERROR", "Something went wrong.");
+        return sendError(res, error, "Get Purchases");
     }
 };
 
 export const getPurchase = async (req, res) => {
     try {
         const purchaseId = req.params.purchaseId || req.params.id;
-
         if (!mongoose.Types.ObjectId.isValid(purchaseId)) {
             return errorResponse(res, 400, "INVALID_ID", "Invalid purchase ID provided.");
         }
 
         const purchase = await Purchase.findById(purchaseId)
-            .populate("custId", "farmerName companyName ownerName contact address customerType")
+            .populate(POPULATE_CUSTOMER)
             .populate("createdBy", "name email role")
             .populate("settlement.transactionId")
             .lean();
+        if (!purchase) return errorResponse(res, 404, "PURCHASE_NOT_FOUND", "Purchase bill not found.");
 
-        if (!purchase) {
-            return errorResponse(res, 404, "PURCHASE_NOT_FOUND", "Purchase bill not found.");
-        }
-
-        return successResponse(res, 200, "Purchase fetched successfully.", { purchase });
+        const [withPayment] = await withPaymentSummaries([purchase], "PURCHASE");
+        return successResponse(res, 200, "Purchase fetched successfully.", { purchase: withPayment });
     } catch (error) {
-        console.error("Get Purchase Error: ", error?.message || error);
-        return errorResponse(res, 500, "INTERNAL_SERVER_ERROR", "Something went wrong.");
-    }
-};
-
-export const deletePurchase = async (req, res) => {
-    try {
-        const purchaseId = req.params.purchaseId || req.params.id;
-        const userId = req.user?._id || req.userId;
-
-        if (!mongoose.Types.ObjectId.isValid(purchaseId)) {
-            return errorResponse(res, 400, "INVALID_ID", "Invalid purchase ID provided.");
-        }
-
-        const existingPurchase = await Purchase.findById(purchaseId);
-        if (!existingPurchase) {
-            return errorResponse(res, 404, "PURCHASE_NOT_FOUND", "Purchase bill not found.");
-        }
-
-        // Security Check 1: Only the user who created the bill can delete it
-        const billCreatorId = existingPurchase.createdBy?.toString();
-        const requestingUserId = userId?.toString();
-
-        if (!billCreatorId || billCreatorId !== requestingUserId) {
-            return errorResponse(res, 403, "FORBIDDEN", "You are not authorized to delete this purchase bill. Only the creator can delete it.");
-        }
-
-        // Security Check 2: Bill can only be deleted within 2 days of creation (max 48 hours)
-        const billCreationTime = new Date(existingPurchase.createdAt || existingPurchase.date).getTime();
-        const MAX_EDIT_WINDOW_MS = 2 * 24 * 60 * 60 * 1000; // 2 days in milliseconds
-
-        if (Date.now() - billCreationTime > MAX_EDIT_WINDOW_MS) {
-            return errorResponse(res, 403, "BILL_LOCKED", "This purchase bill is locked and cannot be deleted after 2 days from creation.");
-        }
-
-        // Revert all changes made during purchase creation
-        await revertPurchaseSettlement(existingPurchase, userId);
-
-        // Delete the purchase record
-        await Purchase.findByIdAndDelete(purchaseId);
-
-        return successResponse(res, 200, "Purchase bill deleted successfully and ledger changes reverted.");
-    } catch (error) {
-        console.error("Delete Purchase Error: ", error?.message || error);
-        return errorResponse(res, 500, "INTERNAL_SERVER_ERROR", "Something went wrong.");
+        return sendError(res, error, "Get Purchase");
     }
 };
 

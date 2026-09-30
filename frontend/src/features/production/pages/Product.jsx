@@ -138,15 +138,13 @@ export const ProductPage = () => {
             if (editingProduct) {
                 const id = editingProduct._id || editingProduct.id;
                 await updateProduct(id, payload);
-                toast.success("Product Updated", {
+                toast.success("Product updated", {
                     description: `Product "${payload.name}" updated successfully.`,
-                    style: { color: "#16a34a" },
                 });
             } else {
                 await addProduct(payload);
-                toast.success("Product Created", {
+                toast.success("Product created", {
                     description: `New product "${payload.name}" registered in catalog.`,
-                    style: { color: "#16a34a" },
                 });
             }
 
@@ -157,9 +155,8 @@ export const ProductPage = () => {
             getProductList();
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title || "Submission Failed", {
+            toast.error(title || "Submission failed", {
                 description: message,
-                style: { color: "#dc2626" },
             });
         } finally {
             setIsSubmitting(false);
@@ -172,15 +169,13 @@ export const ProductPage = () => {
         setTogglingId(id);
         try {
             await toggleProductStatus(id);
-            toast.success("Status Updated", {
+            toast.success("Status updated", {
                 description: `${product.name} is now ${product.isActive ? "Inactive" : "Active"}.`,
-                style: { color: "#16a34a" },
             });
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title || "Status Toggle Failed", {
+            toast.error(title || "Status toggle failed", {
                 description: message,
-                style: { color: "#dc2626" },
             });
         } finally {
             setTogglingId(null);
@@ -194,16 +189,14 @@ export const ProductPage = () => {
         setIsDeleting(true);
         try {
             await deleteProduct(id);
-            toast.success("Product Deleted", {
+            toast.success("Product deleted", {
                 description: `Product "${deleteTarget.name}" deleted successfully.`,
-                style: { color: "#16a34a" },
             });
             setDeleteTarget(null);
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title || "Delete Failed", {
+            toast.error(title || "Delete failed", {
                 description: message,
-                style: { color: "#dc2626" },
             });
         } finally {
             setIsDeleting(false);
@@ -244,10 +237,10 @@ export const ProductPage = () => {
                 filters: [{ label: "Search", value: gridRef.current?.getSearchText?.() }],
             });
 
-            toast.success("Excel Export Ready", { description: `${rows.length} products exported.` });
+            toast.success("Excel file exported", { description: `${rows.length} products exported.` });
         } catch (err) {
             console.error("Product export error:", err);
-            toast.error("Export Failed", { description: "Unable to generate Excel file." });
+            toast.error("Export failed", { description: "Unable to generate Excel file." });
         } finally {
             setIsExporting(false);
         }

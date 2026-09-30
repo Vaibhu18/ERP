@@ -162,7 +162,7 @@ export const Payable = () => {
                     { label: "Search", value: gridRef.current?.getSearchText?.() },
                 ],
             });
-            toast.success("Payables exported successfully");
+            toast.success("Payables exported");
         } catch (err) {
             toast.error("Export failed", { description: err.message });
         } finally {

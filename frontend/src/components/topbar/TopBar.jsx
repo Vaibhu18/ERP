@@ -36,7 +36,7 @@ const TopBar = () => {
     const RouteIcon = routeInfo?.icon;
 
     return (
-        <header className="sticky top-0 z-30 flex h-12 w-full items-center justify-between bg-background/95 backdrop-blur-md px-3 sm:px-4 md:px-5 select-none">
+        <header className="sticky top-0 z-30 flex h-12 w-full items-center justify-between bg-background/95 backdrop-blur-md dark:bg-sidebar px-3 sm:px-4 md:px-5 select-none">
             {/* ── LEFT SECTION: Dynamic Route Breadcrumb or Personalized Greeting ── */}
             <div className="flex items-center gap-2.5 min-w-0 mr-2">
                 {/* Mobile only: opens the sidebar drawer. On desktop the sidebar has its own collapse/expand buttons. */}

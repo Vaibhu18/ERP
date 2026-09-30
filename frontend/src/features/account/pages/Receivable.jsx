@@ -162,7 +162,7 @@ export const Receivable = () => {
                     { label: "Search", value: gridRef.current?.getSearchText?.() },
                 ],
             });
-            toast.success("Receivables exported successfully");
+            toast.success("Receivables exported");
         } catch (err) {
             toast.error("Export failed", { description: err.message });
         } finally {

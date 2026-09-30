@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { paymentService } from "../payroll.service";
 import { errorFormatter } from "@/utils/errorFormatter";
-import { formatMonthLabel } from "../utils/salarySlipPdf";
+import { formatINR } from "@/utils/format";
+import { formatMonthLabel } from "../utils/salarySlip";
 
 import { FormLabel } from "@/components/form/Field";
 const PaySalaryForm = ({ employeeData, onClose, onPaymentSuccess }) => {
@@ -74,12 +75,12 @@ const PaySalaryForm = ({ employeeData, onClose, onPaymentSuccess }) => {
         }
 
         if (Number(advancedAmount) > standingAdvance) {
-            toast.error(`Advance deduction cannot exceed standing advance (Rs. ${standingAdvance.toLocaleString("en-IN")})`);
+            toast.error("Advance deduction too high", { description: `It cannot exceed the standing advance of ${formatINR(standingAdvance)}.` });
             return;
         }
 
         if (Number(advancedAmount) > grossSalary) {
-            toast.error(`Advance deduction cannot exceed gross salary (Rs. ${grossSalary.toLocaleString("en-IN")})`);
+            toast.error("Advance deduction too high", { description: `It cannot exceed the gross salary of ${formatINR(grossSalary)}.` });
             return;
         }
 
@@ -98,18 +99,16 @@ const PaySalaryForm = ({ employeeData, onClose, onPaymentSuccess }) => {
 
             await paymentService.addPayment(payload);
 
-            toast.success("Salary Disbursed Successfully", {
-                description: `Payment of Rs. ${netPayableAmount.toLocaleString("en-IN")} recorded for ${empName}.`,
-                style: { color: "#16a34a" },
+            toast.success("Salary disbursed", {
+                description: `${formatINR(netPayableAmount)} paid to ${empName}.`,
             });
 
             onPaymentSuccess?.();
             onClose();
         } catch (err) {
             const { title, message } = errorFormatter(err);
-            toast.error(title || "Payment Failed", {
+            toast.error(title || "Payment failed", {
                 description: message,
-                style: { color: "#dc2626" },
             });
         } finally {
             setIsSubmitting(false);

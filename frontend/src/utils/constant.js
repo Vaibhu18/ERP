@@ -17,3 +17,7 @@ export const DRIP_TYPES = [
 ];
 
 export const SHIFT_TYPES = ["Day", "Night"];
+
+
+// A product with this much stock or less is flagged "Low Stock" (stock page and dashboard)
+export const LOW_STOCK_THRESHOLD = 10;

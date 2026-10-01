@@ -20,6 +20,7 @@ import accountRoutes from "./routes/account.route.js";
 import storeRoutes from "./routes/store.route.js";
 import scrapCleaningRoutes from "./routes/scrapCleaning.route.js";
 import expenseRoutes from "./routes/expense.route.js";
+import dashboardRoutes from "./routes/dashboard.route.js";
 
 const app = express();
 
@@ -92,6 +93,7 @@ app.use("/api/v1/account", apiLimiter, accountRoutes);
 app.use("/api/v1/store", apiLimiter, storeRoutes);
 app.use("/api/v1/scrap-cleaning", apiLimiter, scrapCleaningRoutes);
 app.use("/api/v1/expense", apiLimiter, expenseRoutes);
+app.use("/api/v1/dashboard", apiLimiter, dashboardRoutes);
 
 // 404 handler
 app.use((req, res) => {

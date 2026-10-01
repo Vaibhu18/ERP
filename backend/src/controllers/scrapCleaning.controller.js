@@ -5,7 +5,7 @@ import Employee from "../models/employee.model.js";
 import ScrapCleaning from "../models/scrapCleaning.model.js";
 import Transaction from "../models/transaction.model.js";
 import { errorResponse, successResponse } from "../utils/response.js";
-import { normalizeToUtcMidnight } from "../utils/date.js";
+import { istMonthString, normalizeToUtcMidnight } from "../utils/date.js";
 import { HttpError, withTransaction } from "../utils/transaction.js";
 import { adjustCash, round2 } from "../services/ledger.service.js";
 import { assertCanModify, sendError } from "../services/bill.service.js";
@@ -25,8 +25,7 @@ const MEMBER_FIELDS = "name employeeCode contact employeeType isActive isDelete"
 const toObjectId = (id) => new mongoose.Types.ObjectId(String(id));
 
 const resolveMonth = (month) => {
-    const now = new Date();
-    const target = month || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const target = month || istMonthString();
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(target)) {
         throw new HttpError(400, "INVALID_MONTH", "Month must follow the YYYY-MM format.");
     }

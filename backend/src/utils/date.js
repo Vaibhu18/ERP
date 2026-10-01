@@ -26,3 +26,11 @@ export const normalizeToUtcMidnight = (dateInput) => {
     if (isNaN(d.getTime())) return null;
     return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 };
+
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+/** Today's calendar date in India (Asia/Kolkata) as YYYY-MM-DD, independent of the server's timezone (UTC on Vercel). */
+export const istTodayString = () => new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
+
+/** Current month in India (Asia/Kolkata) as YYYY-MM. */
+export const istMonthString = () => istTodayString().slice(0, 7);

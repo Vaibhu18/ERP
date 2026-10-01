@@ -303,7 +303,7 @@ const InvoicesList = ({ onEditInvoice, onViewInvoice, onDownloadInvoice }) => {
                     const billTime = new Date(sell.createdAt || sell.date).getTime();
                     const isWithin48h = Date.now() - billTime <= MAX_EDIT_WINDOW_MS;
                     const creatorId = sell.createdBy?._id || sell.createdBy;
-                    const isCreator = String(creatorId) === String(user?._id || user?.id) || user?.role === "Admin";
+                    const isCreator = String(creatorId) === String(user?._id || user?.id); // the server allows only the creator to edit, even for admins
                     // A later bill or payment has settled against this one: it must be undone first
                     const settledLock = sell.lock?.reason === "SETTLED" ? lockMessage(sell.lock) : "";
                     const canEdit = isWithin48h && isCreator && !settledLock;

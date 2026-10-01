@@ -1,12 +1,11 @@
 import mongoose from "mongoose";
 import Customer from "../models/customer.model.js";
-import Account from "../models/account.model.js";
-import { partyHasLedger } from "../services/ledger.service.js";
+import { adjustPartyTotals, partyHasLedger } from "../services/ledger.service.js";
 import { nextDocumentNumber } from "../services/documentNumber.service.js";
 import { errorResponse, successResponse } from "../utils/response.js";
 
 export const registerCustomer = async (req, res) => {
-    let account = null;
+    let duesApplied = false;
     let rec = 0;
     let pay = 0;
 
@@ -44,20 +43,8 @@ export const registerCustomer = async (req, res) => {
 
         // Update Account balances if opening dues exist
         if (rec > 0 || pay > 0) {
-            account = await Account.findOne();
-            if (!account) {
-                account = await Account.create({
-                    receivableAmount: rec,
-                    payableAmount: pay,
-                    balance: 0,
-                    updatedBy: userId,
-                });
-            } else {
-                account.receivableAmount += rec;
-                account.payableAmount += pay;
-                account.updatedBy = userId;
-                await account.save();
-            }
+            await adjustPartyTotals({ receivable: rec, payable: pay }, userId);
+            duesApplied = true;
         }
 
         const customerData = {
@@ -78,11 +65,9 @@ export const registerCustomer = async (req, res) => {
             customer = await Customer.create(customerData);
         } catch (createError) {
             // Revert account adjustment on creation failure
-            if (account && (rec > 0 || pay > 0)) {
-                account.receivableAmount -= rec;
-                account.payableAmount -= pay;
-                account.updatedBy = userId;
-                await account.save();
+            if (duesApplied) {
+                await adjustPartyTotals({ receivable: -rec, payable: -pay }, userId);
+                duesApplied = false;
             }
             if (createError?.code === 11000) {
                 const field = Object.keys(createError.keyPattern || {})[0];
@@ -101,12 +86,9 @@ export const registerCustomer = async (req, res) => {
         return successResponse(res, 201, "Customer registered successfully.", { customer });
     } catch (error) {
         // Revert account adjustment if unhandled error occurs
-        if (account && (rec > 0 || pay > 0)) {
+        if (duesApplied) {
             try {
-                account.receivableAmount -= rec;
-                account.payableAmount -= pay;
-                account.updatedBy = req.user?._id || req.userId;
-                await account.save();
+                await adjustPartyTotals({ receivable: -rec, payable: -pay }, req.user?._id || req.userId);
             } catch (revertErr) {
                 console.error("Account Revert Error on Register: ", revertErr);
             }
@@ -127,7 +109,6 @@ export const registerCustomer = async (req, res) => {
 };
 
 export const updateCustomer = async (req, res) => {
-    let account = null;
     let oldReceivableAmount = 0;
     let oldPayableAmount = 0;
     let newReceivableAmount = 0;
@@ -207,31 +188,13 @@ export const updateCustomer = async (req, res) => {
 
         const userId = req.user?._id || req.userId;
 
-        // Adjust Account balances:
-        // account.receivableAmount -= oldReceivableAmount;
-        // account.payableAmount -= oldPayableAmount;
-        // account.receivableAmount += newReceivableAmount;
-        // account.payableAmount += newPayableAmount;
+        // Move the company-wide receivable / payable totals by the change in this party's opening dues
         const recDiff = newReceivableAmount - oldReceivableAmount;
         const payDiff = newPayableAmount - oldPayableAmount;
 
         if (recDiff !== 0 || payDiff !== 0) {
-            account = await Account.findOne();
-            if (!account) {
-                account = await Account.create({
-                    receivableAmount: newReceivableAmount,
-                    payableAmount: newPayableAmount,
-                    balance: 0,
-                    updatedBy: userId,
-                });
-                accountModified = true;
-            } else {
-                account.receivableAmount = account.receivableAmount - oldReceivableAmount + newReceivableAmount;
-                account.payableAmount = account.payableAmount - oldPayableAmount + newPayableAmount;
-                account.updatedBy = userId;
-                await account.save();
-                accountModified = true;
-            }
+            await adjustPartyTotals({ receivable: recDiff, payable: payDiff }, userId);
+            accountModified = true;
         }
 
         // Sanitize update data to prevent mass-assignment
@@ -263,11 +226,12 @@ export const updateCustomer = async (req, res) => {
             ).populate("createdBy", "_id name email");
         } catch (updateErr) {
             // Revert account adjustment on failure
-            if (account && accountModified) {
-                account.receivableAmount = account.receivableAmount - newReceivableAmount + oldReceivableAmount;
-                account.payableAmount = account.payableAmount - newPayableAmount + oldPayableAmount;
-                account.updatedBy = userId;
-                await account.save();
+            if (accountModified) {
+                await adjustPartyTotals(
+                    { receivable: oldReceivableAmount - newReceivableAmount, payable: oldPayableAmount - newPayableAmount },
+                    userId
+                );
+                accountModified = false;
             }
             if (updateErr?.code === 11000) {
                 const field = Object.keys(updateErr.keyPattern || {})[0];
@@ -286,12 +250,12 @@ export const updateCustomer = async (req, res) => {
         return successResponse(res, 200, "Customer updated successfully.", { customer });
     } catch (error) {
         // Revert account adjustment on unhandled error
-        if (account && accountModified) {
+        if (accountModified) {
             try {
-                account.receivableAmount = account.receivableAmount - newReceivableAmount + oldReceivableAmount;
-                account.payableAmount = account.payableAmount - newPayableAmount + oldPayableAmount;
-                account.updatedBy = req.user?._id || req.userId;
-                await account.save();
+                await adjustPartyTotals(
+                    { receivable: oldReceivableAmount - newReceivableAmount, payable: oldPayableAmount - newPayableAmount },
+                    req.user?._id || req.userId
+                );
             } catch (revertErr) {
                 console.error("Account Revert Error on Update: ", revertErr);
             }

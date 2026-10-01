@@ -56,6 +56,19 @@ export const adjustCash = async (delta, userId, session) => {
     );
 };
 
+/** Moves the company-wide receivable / payable totals by a delta in one atomic update (no read-modify-save). */
+export const adjustPartyTotals = async ({ receivable = 0, payable = 0 }, userId, session) => {
+    const inc = {};
+    if (round2(receivable) !== 0) inc.receivableAmount = round2(receivable);
+    if (round2(payable) !== 0) inc.payableAmount = round2(payable);
+    if (Object.keys(inc).length === 0) return;
+    await Account.findOneAndUpdate(
+        {},
+        { $inc: inc, $set: { updatedBy: userId } },
+        { upsert: true, setDefaultsOnInsert: true, session }
+    );
+};
+
 /** Writes a new net balance to the party and moves the company-wide receivable / payable totals by the difference. */
 const setPartyBalance = async (customer, signed, userId, session) => {
     const oldRec = Number(customer.receivableAmount || 0);

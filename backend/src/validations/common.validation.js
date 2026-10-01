@@ -1,5 +1,6 @@
 import { z } from "zod";
 import mongoose from "mongoose";
+import { istTodayString } from "../utils/date.js";
 
 export const sanitize = (schema) =>
     z.preprocess((val) => {
@@ -114,15 +115,8 @@ export const pastOrTodayDateSchema = (fieldName = "Date") =>
             );
         }, `Invalid ${fieldName.toLowerCase()}`)
         .refine(
-            (val) => {
-                const today = new Date();
-                const year = today.getFullYear();
-                const month = String(today.getMonth() + 1).padStart(2, '0');
-                const day = String(today.getDate()).padStart(2, '0');
-                const localToday = `${year}-${month}-${day}`;
-
-                return val <= localToday;
-            },
+            // "Today" is the calendar date in India, not the server's (UTC) date
+            (val) => val <= istTodayString(),
             `${fieldName} cannot be in the future`
         );
 

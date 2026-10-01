@@ -20,6 +20,7 @@ import PageHeader from "@/components/page/PageHeader";
 import { useProduction } from "../productionContext";
 import { exportToExcel } from "@/utils/excelExport";
 import { formatDateToISO } from "@/utils/dateUtils";
+import { LOW_STOCK_THRESHOLD } from "@/utils/constant";
 
 export const StockPage = () => {
     const { stocks, isStocksLoading, getStockList } = useProduction();
@@ -61,7 +62,7 @@ export const StockPage = () => {
                 totalWeight += stockVal;
             }
 
-            if (stockVal <= 5) {
+            if (stockVal <= LOW_STOCK_THRESHOLD) {
                 lowOrOutStockCount += 1;
             }
         });
@@ -83,7 +84,7 @@ export const StockPage = () => {
             const rows = visibleStocks.map((item, index) => {
                 const prod = item.productId || {};
                 const stockVal = Number(item.availableStock || 0);
-                const status = stockVal <= 0 ? "Out of Stock" : stockVal <= 10 ? "Low Stock" : "In Stock";
+                const status = stockVal <= 0 ? "Out of Stock" : stockVal <= LOW_STOCK_THRESHOLD ? "Low Stock" : "In Stock";
                 return {
                     srNo: index + 1,
                     productName: prod.name || "Unknown Product",
@@ -227,7 +228,7 @@ export const StockPage = () => {
                             </span>
                         );
                     }
-                    if (val <= 10) {
+                    if (val <= LOW_STOCK_THRESHOLD) {
                         return (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25">
                                 <span className="size-1.5 rounded-full bg-amber-500" />

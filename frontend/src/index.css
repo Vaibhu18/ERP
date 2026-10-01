@@ -20,6 +20,12 @@
   --color-sidebar-strong: var(--sidebar-strong);
   --color-sidebar-active: var(--sidebar-active);
   --color-sidebar-active-foreground: var(--sidebar-active-foreground);
+  --color-viz-1: var(--viz-1);
+  --color-viz-2: var(--viz-2);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -78,6 +84,14 @@
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
+  /* Dashboard data colours. viz-1/viz-2 are categorical slots 1-2 (validated >= 3:1 on card, CVD-safe);
+     positive/negative/warning/info are text-safe (>= 4.5:1 on card) and always paired with an icon or sign. */
+  --viz-1: #2a78d6;
+  --viz-2: #eb6834;
+  --positive: #006300;
+  --negative: #b42318;
+  --warning: #8a5a00;
+  --info: #1c5cab;
   /* Sidebar — warm neutral ground, Axentra crimson accent (from the logo) */
   --sidebar: #f8f7f6;
   --sidebar-foreground: #44403c;
@@ -117,6 +131,12 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
+  --viz-1: #3987e5;
+  --viz-2: #d95926;
+  --positive: #3fbf5a;
+  --negative: #f4857d;
+  --warning: #f2b13a;
+  --info: #6da7ec;
   --sidebar: #161514;
   --sidebar-foreground: #d6d3d1;
   --sidebar-muted: #a8a29e;

@@ -59,3 +59,26 @@ export const amountInWords = (value) => {
     if (paise > 0) words += ` and ${chunkToWords(paise)} Paise`;
     return `${words} Only`;
 };
+
+const trimZeros = (n) => String(Number(n.toFixed(2)));
+
+/** "₹1.25 L", "₹3.4 Cr", "₹12K" — Indian compact amounts for chart axes and tight spaces. */
+export const formatCompactINR = (value) => {
+    const n = Number(value || 0);
+    const abs = Math.abs(n);
+    const sign = n < 0 ? "-" : "";
+    if (abs >= 10000000) return `${sign}₹${trimZeros(abs / 10000000)} Cr`;
+    if (abs >= 100000) return `${sign}₹${trimZeros(abs / 100000)} L`;
+    if (abs >= 1000) return `${sign}₹${trimZeros(abs / 1000)}K`;
+    return `${sign}₹${abs.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+};
+
+/** Whole rupees for headline figures; paise stay available in tooltips (formatINR). */
+export const formatINRWhole = (value) => formatINR(value, 0);
+
+/** Signed percentage change from `previous` to `current`; null when there is nothing to compare against. */
+export const percentChange = (current, previous) => {
+    const before = Number(previous || 0);
+    if (!before) return null;
+    return ((Number(current || 0) - before) / Math.abs(before)) * 100;
+};

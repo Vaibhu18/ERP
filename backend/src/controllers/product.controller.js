@@ -62,6 +62,20 @@ export const updateProduct = async (req, res) => {
             }
         }
 
+        // The unit decides what the stock number means (pieces vs kg), so it can't change under existing stock
+        const unitChanged = req.body.unit !== undefined && req.body.unit !== existingProduct.unit;
+        if (unitChanged) {
+            const store = await Store.findOne({ productId: id });
+            if (store && Number(store.availableStock || 0) > 0) {
+                return errorResponse(
+                    res,
+                    409,
+                    "UNIT_LOCKED",
+                    "The unit can't be changed while this product has stock. Clear the stock first."
+                );
+            }
+        }
+
         // Sanitize update data to prevent mass-assignment
         const updateData = { ...req.body };
         delete updateData._id;
@@ -79,6 +93,11 @@ export const updateProduct = async (req, res) => {
             { $set: updateData },
             { returnDocument: "after", runValidators: true }
         ).populate("createdBy", "_id name email");
+
+        // Keep the stock record's unit in step with the product (stock is zero here)
+        if (unitChanged) {
+            await Store.updateOne({ productId: id }, { $set: { unit: product.unit } });
+        }
 
         return successResponse(res, 200, "Product updated successfully.", { product });
     } catch (error) {

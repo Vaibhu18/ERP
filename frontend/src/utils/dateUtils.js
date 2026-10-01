@@ -82,3 +82,54 @@ export const getYearOptions = () => {
   }
   return years;
 };
+
+/**
+ * Quick ranges for the dashboard. Each runs up to today so the numbers match what the module pages show.
+ * `getDashboardPreset(id)` is evaluated when chosen, so "today" never goes stale in a long-open tab.
+ */
+export const DASHBOARD_PRESETS = [
+  { id: "today", label: "Today" },
+  { id: "last7", label: "Last 7 days" },
+  { id: "thisMonth", label: "This month" },
+  { id: "lastMonth", label: "Last month" },
+  { id: "thisFY", label: "This financial year" },
+];
+
+export const getDashboardPreset = (id, now = new Date()) => {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const preset = DASHBOARD_PRESETS.find((p) => p.id === id) || DASHBOARD_PRESETS[2];
+  let start = today;
+  let end = today;
+
+  if (preset.id === "last7") {
+    start = new Date(today);
+    start.setDate(today.getDate() - 6);
+  } else if (preset.id === "thisMonth") {
+    start = new Date(today.getFullYear(), today.getMonth(), 1);
+  } else if (preset.id === "lastMonth") {
+    start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+    end = new Date(today.getFullYear(), today.getMonth(), 0);
+  } else if (preset.id === "thisFY") {
+    const fyStartYear = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
+    start = new Date(fyStartYear, 3, 1);
+  }
+
+  return { id: preset.id, label: preset.label, startDate: formatDateToISO(start), endDate: formatDateToISO(end) };
+};
+
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Label for a dashboard chart bucket. Keys are "YYYY-MM-DD" (day, or the Monday of a week) or "YYYY-MM" (month).
+ * `long` is for tooltips and tables, the short form for axis ticks.
+ */
+export const formatBucketLabel = (granularity, key, long = false) => {
+  if (granularity === "month") {
+    const [y, m] = key.split("-").map(Number);
+    return long ? `${MONTH_SHORT[m - 1]} ${y}` : `${MONTH_SHORT[m - 1]} ${String(y).slice(-2)}`;
+  }
+  const [y, m, d] = key.split("-").map(Number);
+  const day = `${String(d).padStart(2, "0")} ${MONTH_SHORT[m - 1]}`;
+  if (granularity === "week") return long ? `Week of ${day} ${y}` : day;
+  return long ? `${day} ${y}` : day;
+};

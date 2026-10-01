@@ -3,6 +3,32 @@ import Employee from "../models/employee.model.js";
 import { nextDocumentNumber } from "../services/documentNumber.service.js";
 import { errorResponse, successResponse } from "../utils/response.js";
 import Account from "../models/account.model.js";
+import { round2 } from "../services/ledger.service.js";
+import { HttpError } from "../utils/transaction.js";
+
+/**
+ * Moves cash and the staff-advance receivable together in one atomic update:
+ * a positive delta lends more to the employee (cash out), a negative delta takes advance back (cash in).
+ * Throws when the account is missing or cannot cover a new advance.
+ */
+const applyAdvanceDelta = async (delta, userId) => {
+    const amount = round2(delta);
+    if (amount === 0) return;
+
+    const updated = await Account.findOneAndUpdate(
+        amount > 0 ? { balance: { $gte: amount } } : {},
+        { $inc: { balance: -amount, receivableAmount: amount }, $set: { updatedBy: userId } },
+        { returnDocument: "after" }
+    );
+    if (updated) return;
+
+    if (!(await Account.exists({}))) {
+        throw new HttpError(404, "ACCOUNT_NOT_FOUND", "Account not found.");
+    }
+    throw new HttpError(400, "INSUFFICIENT_BALANCE", "Insufficient balance in the account.");
+};
+
+const sendHttpError = (res, error) => errorResponse(res, error.status, error.code, error.message);
 
 export const registerEmployee = async (req, res) => {
     try {
@@ -29,19 +55,9 @@ export const registerEmployee = async (req, res) => {
             return errorResponse(res, 409, "PAN_ALREADY_EXISTS", "An employee with this PAN number already exists.");
         }
 
-        let account;
+        const actingUserId = req.user._id || req.userId;
         if (advancedAmount > 0) {
-            account = await Account.findOne();
-            if (!account) {
-                return errorResponse(res, 404, "ACCOUNT_NOT_FOUND", "Account not found.");
-            }
-            if (account.balance < advancedAmount) {
-                return errorResponse(res, 400, "INSUFFICIENT_BALANCE", "Insufficient balance in the account.");
-            }
-            account.balance -= advancedAmount;
-            account.receivableAmount += advancedAmount;
-            account.updatedBy = req.user._id || req.userId;
-            await account.save();
+            await applyAdvanceDelta(advancedAmount, actingUserId);
         }
 
         const employeeData = {
@@ -60,21 +76,19 @@ export const registerEmployee = async (req, res) => {
             employeeData.employeeCode = await nextDocumentNumber("EMPLOYEE");
             employee = await Employee.create(employeeData);
         } catch (error) {
-            await Account.updateOne(
-                { _id: account._id },
-                {
-                    $inc: {
-                        balance: advancedAmount,
-                        receivableAmount: -advancedAmount
-                    },
-                    $set: { updatedBy: req.user._id || req.userId }
-                }
-            );
+            // The employee was never created, so give the advance back
+            if (advancedAmount > 0) {
+                await applyAdvanceDelta(-advancedAmount, actingUserId).catch((rollbackError) =>
+                    console.error("CRITICAL: Employee advance rollback failed: ", rollbackError?.message || rollbackError)
+                );
+            }
+            if (error?.code === 11000) throw error;
             return errorResponse(res, 500, "INTERNAL_SERVER_ERROR", "Failed to create employee.");
         }
 
         return successResponse(res, 201, "Employee registered successfully.", { employee });
     } catch (error) {
+        if (error instanceof HttpError) return sendHttpError(res, error);
         if (error?.code === 11000) {
             const field = Object.keys(error.keyPattern || {})[0];
             if (field === "contact") {
@@ -140,34 +154,11 @@ export const updateEmployee = async (req, res) => {
             }
         }
 
-        let account;
-
-        if (existingEmployee.advancedAmount !== advancedAmount) {
-            account = await Account.findOne();
-            if (!account) {
-                return errorResponse(res, 404, "ACCOUNT_NOT_FOUND", "Account not found.");
-            }
-
-            if (advancedAmount > existingEmployee.advancedAmount) {
-                let amt = advancedAmount - existingEmployee.advancedAmount;
-
-                if (account.balance < amt) {
-                    return errorResponse(res, 400, "INSUFFICIENT_BALANCE", "Insufficient balance in the account.");
-                }
-
-                account.balance -= amt;
-                account.receivableAmount += amt;
-                account.updatedBy = req.user._id || req.userId;
-                await account.save();
-            }
-
-            if (advancedAmount < existingEmployee.advancedAmount) {
-                let amt = existingEmployee.advancedAmount - advancedAmount;
-                account.balance += amt;
-                account.receivableAmount -= amt;
-                account.updatedBy = req.user._id || req.userId;
-                await account.save();
-            }
+        const actingUserId = req.user._id || req.userId;
+        const advanceDelta =
+            advancedAmount === undefined ? 0 : round2(advancedAmount - (existingEmployee.advancedAmount || 0));
+        if (advanceDelta !== 0) {
+            await applyAdvanceDelta(advanceDelta, actingUserId);
         }
 
         // Sanitize update data to prevent mass-assignment
@@ -192,38 +183,19 @@ export const updateEmployee = async (req, res) => {
                 { returnDocument: 'after', runValidators: true }
             ).populate("createdBy", "_id name email");
         } catch (error) {
-            if (existingEmployee.advancedAmount !== advancedAmount) {
-                account = await Account.findOne();
-                if (!account) {
-                    return errorResponse(res, 404, "ACCOUNT_NOT_FOUND", "Account not found.");
-                }
-
-                if (advancedAmount > existingEmployee.advancedAmount) {
-                    let amt = advancedAmount - existingEmployee.advancedAmount;
-
-                    if (account.balance < amt) {
-                        return errorResponse(res, 400, "INSUFFICIENT_BALANCE", "Insufficient balance in the account.");
-                    }
-
-                    account.balance += amt;
-                    account.receivableAmount -= amt;
-                    account.updatedBy = req.user._id || req.userId;
-                    await account.save();
-                }
-
-                if (advancedAmount < existingEmployee.advancedAmount) {
-                    let amt = existingEmployee.advancedAmount - advancedAmount;
-                    account.balance -= amt;
-                    account.receivableAmount += amt;
-                    account.updatedBy = req.user._id || req.userId;
-                    await account.save();
-                }
+            // The employee was not updated, so undo the cash movement
+            if (advanceDelta !== 0) {
+                await applyAdvanceDelta(-advanceDelta, actingUserId).catch((rollbackError) =>
+                    console.error("CRITICAL: Employee advance rollback failed: ", rollbackError?.message || rollbackError)
+                );
             }
+            if (error?.code === 11000) throw error;
             return errorResponse(res, 500, "INTERNAL_SERVER_ERROR", "Something went wrong.");
         }
 
         return successResponse(res, 200, "Employee updated successfully.", { employee });
     } catch (error) {
+        if (error instanceof HttpError) return sendHttpError(res, error);
         if (error?.code === 11000) {
             const field = Object.keys(error.keyPattern || {})[0];
             if (field === "contact") {

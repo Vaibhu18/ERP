@@ -1,9 +1,11 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import ProtectedRoutes from "./ProtectedRoutes";
 import PublicRoutes from "./PublicRoutes";
 import Login from "@/features/auth/pages/Login";
 import Register from "@/features/auth/pages/Register";
-import Dashboard from "@/features/dashboard/pages/Dashboard";
+// Loaded on demand so the chart library is not part of every other page
+const Dashboard = lazy(() => import("@/features/dashboard/pages/Dashboard"));
 import { EmployeeProvider } from "@/features/Employee/employeeContext";
 import Employee from "@/features/Employee/pages/Employee";
 import Attendance from "@/features/Employee/pages/Attendance";
@@ -39,7 +41,14 @@ const AppRoutes = () => {
             {/* ============================= PROTECTED ROUTES ============================= */}
             <Route element={<ProtectedRoutes />}>
                 {/* 1. Overview */}
-                <Route path="/dashboard" element={<Dashboard />} />
+                <Route
+                    path="/dashboard"
+                    element={
+                        <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading dashboard…</div>}>
+                            <Dashboard />
+                        </Suspense>
+                    }
+                />
 
                 {/* 2. Operations */}
                 {/* 2. Operations (Production & Inventory) */}

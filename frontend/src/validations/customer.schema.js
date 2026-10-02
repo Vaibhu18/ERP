@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { addressSchema, decimalNumberSchema, enumSchema, nameSchema, numberSchema, sanitize } from "./common.validation.js";
+import { addressSchema, decimalNumberSchema, enumSchema, nameSchema, numberSchema, optionalEmailSchema, sanitize } from "./common.validation.js";
 import { CUSTOMER_TYPE } from "./constants.js";
 
 const commonFields = {
     contact: numberSchema("Mobile number", 10),
+    email: optionalEmailSchema,
     address: addressSchema("Address"),
     receivableAmount: decimalNumberSchema("Receivable Amount", 10, 2),
     payableAmount: decimalNumberSchema("Payable Amount", 10, 2)

@@ -15,12 +15,12 @@ const StatusBadge = ({ tone = "neutral", icon = true, children, className }) => 
     return (
         <span
             className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+                "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold tracking-[0.06em] whitespace-nowrap uppercase",
                 toneClass,
                 className,
             )}
         >
-            {icon && Icon && <Icon className="size-3.5 shrink-0" aria-hidden="true" />}
+            {icon && Icon && <Icon className="size-3 shrink-0" aria-hidden="true" />}
             {children}
         </span>
     );

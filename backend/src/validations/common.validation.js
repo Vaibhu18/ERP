@@ -40,6 +40,12 @@ export const emailSchema = sanitize(
         .email("Invalid email address")
 )
 
+/** Optional email: empty is allowed (and clears the field), anything else must be a valid address. */
+export const optionalEmailSchema = z.preprocess(
+    (val) => (typeof val === "string" ? val.trim() : val),
+    z.union([z.literal(""), z.string().toLowerCase().email("Invalid email address")]).optional()
+);
+
 export const numberSchema = (fieldName = "Field", length = 10) => sanitize(
     z.string({ error: `${fieldName} is required` })
         .regex(

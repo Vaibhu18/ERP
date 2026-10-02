@@ -73,24 +73,24 @@ export const ProductionCard = ({ className }) => {
             onRetry={refresh}
             className={className}
         >
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto rounded-md border border-border">
                 <table className="w-full text-[13px]">
                     <caption className="sr-only">Production output by product and shift</caption>
                     <thead>
-                        <tr className="border-b border-border text-xs text-muted-foreground">
-                            <th scope="col" className="py-1.5 text-left font-medium">Product</th>
-                            <th scope="col" className="py-1.5 text-right font-medium">Day</th>
-                            <th scope="col" className="py-1.5 text-right font-medium">Night</th>
-                            <th scope="col" className="py-1.5 text-right font-medium">Total</th>
+                        <tr className="bg-primary text-xs text-primary-foreground">
+                            <th scope="col" className="px-2.5 py-2 text-left font-semibold">Product</th>
+                            <th scope="col" className="px-2.5 py-2 text-right font-semibold">Day</th>
+                            <th scope="col" className="px-2.5 py-2 text-right font-semibold">Night</th>
+                            <th scope="col" className="px-2.5 py-2 text-right font-semibold">Total</th>
                         </tr>
                     </thead>
                     <tbody>
                         {rows.map((row) => (
-                            <tr key={row.productId} className="border-b border-border/60 last:border-0">
-                                <th scope="row" className="max-w-40 truncate py-1.5 text-left font-normal text-foreground">{row.name}</th>
-                                <td className="py-1.5 text-right text-muted-foreground tabular-nums">{withUnit(row.day, row.unit)}</td>
-                                <td className="py-1.5 text-right text-muted-foreground tabular-nums">{withUnit(row.night, row.unit)}</td>
-                                <td className="py-1.5 text-right font-semibold text-foreground tabular-nums">{withUnit(row.total, row.unit)}</td>
+                            <tr key={row.productId} className="border-t border-border even:bg-muted">
+                                <th scope="row" className="max-w-40 truncate px-2.5 py-2 text-left font-semibold text-foreground">{row.name}</th>
+                                <td className="px-2.5 py-2 text-right text-muted-foreground tabular-nums">{withUnit(row.day, row.unit)}</td>
+                                <td className="px-2.5 py-2 text-right text-muted-foreground tabular-nums">{withUnit(row.night, row.unit)}</td>
+                                <td className="px-2.5 py-2 text-right font-semibold text-foreground tabular-nums">{withUnit(row.total, row.unit)}</td>
                             </tr>
                         ))}
                     </tbody>

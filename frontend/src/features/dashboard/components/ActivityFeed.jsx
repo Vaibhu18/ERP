@@ -57,7 +57,7 @@ const ActivityFeed = ({ className }) => {
                                 to={item.href}
                                 className="flex items-center gap-3 rounded-md py-2 outline-hidden transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring/60"
                             >
-                                <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">
+                                <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-accent text-primary">
                                     <Icon className="size-4" aria-hidden="true" />
                                 </span>
                                 <span className="min-w-0 flex-1">

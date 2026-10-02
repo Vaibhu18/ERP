@@ -1,48 +1,28 @@
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import DashCard from "@/components/dashboard/DashCard";
-import { ChartLegend, ChartTooltip } from "@/components/dashboard/chart";
-import { AXIS_TICK, GRID_PROPS } from "@/components/dashboard/chartTheme";
+import { ChartLegend } from "@/components/dashboard/chart";
+import SeriesChart from "@/components/dashboard/SeriesChart";
 import { formatBucketLabel } from "@/utils/dateUtils";
-import { formatCompactINR, formatINR } from "@/utils/format";
+import { formatINR, formatINRWhole } from "@/utils/format";
 import { useDashboard } from "../dashboardContext";
 
-const BLUE = "var(--viz-1)";
-const ORANGE = "var(--viz-2)";
+const SERIES_1 = "var(--viz-1)";
+const SERIES_2 = "var(--viz-2)";
 
 const GRANULARITY_NOTE = { day: "by day", week: "by week", month: "by month" };
 
+const sumOf = (rows, key) => rows.reduce((total, row) => total + (row[key] || 0), 0);
+
 /**
- * Two measures over the selected period on one money axis. A line needs a few points to mean anything,
- * so very short ranges (today, a couple of days) are drawn as bars. Every value is also in the table view.
+ * Two measures over the selected period on one money axis. The legend carries each measure's total for
+ * the period. A trend needs a few points to mean anything, so very short ranges are drawn as bars.
  */
-const TwoSeriesChart = ({ title, keys, href, hrefLabel, summaryLabel, emptyTitle }) => {
+const TwoSeriesChart = ({ title, keys, type, extraLegend, href, hrefLabel, summaryLabel, emptyTitle }) => {
     const { trends, refresh } = useDashboard();
     const data = trends.data;
     const rows = data?.series ?? [];
     const granularity = data?.granularity ?? "day";
     const isEmpty = Boolean(data) && rows.every((row) => keys.every((key) => row[key.dataKey] === 0));
-    const asBars = rows.length < 3 || keys.some((key) => key.bar);
-
-    const tick = (value) => formatBucketLabel(granularity, value);
-    const sharedAxes = (
-        <>
-            <CartesianGrid {...GRID_PROPS} />
-            <XAxis
-                dataKey="key"
-                tickFormatter={tick}
-                tick={AXIS_TICK}
-                tickLine={false}
-                axisLine={{ stroke: "var(--border)" }}
-                minTickGap={16}
-                tickMargin={8}
-            />
-            <YAxis tickFormatter={formatCompactINR} tick={AXIS_TICK} tickLine={false} axisLine={false} width={64} />
-            <Tooltip
-                cursor={asBars ? { fill: "var(--muted)", opacity: 0.5 } : { stroke: "var(--border)" }}
-                content={<ChartTooltip labelFormatter={(value) => formatBucketLabel(granularity, value, true)} />}
-            />
-        </>
-    );
+    const chartType = type === "bars" || rows.length < 3 ? "bars" : "area";
 
     return (
         <DashCard
@@ -62,46 +42,20 @@ const TwoSeriesChart = ({ title, keys, href, hrefLabel, summaryLabel, emptyTitle
                 rows: rows.map((row) => [formatBucketLabel(granularity, row.key, true), ...keys.map((key) => formatINR(row[key.dataKey]))]),
             }}
         >
-            <ChartLegend items={keys.map((key) => ({ label: key.name, color: key.color, shape: asBars ? "bar" : "line" }))} />
-            <div role="img" aria-label={`${summaryLabel}. Open the table view for exact values.`} className="h-60 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                    {asBars ? (
-                        <BarChart data={rows} barGap={2} barCategoryGap="25%" margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                            {sharedAxes}
-                            {keys.map((key) => (
-                                <Bar
-                                    key={key.dataKey}
-                                    dataKey={key.dataKey}
-                                    name={key.name}
-                                    fill={key.color}
-                                    radius={[4, 4, 0, 0]}
-                                    maxBarSize={24}
-                                    isAnimationActive={false}
-                                />
-                            ))}
-                        </BarChart>
-                    ) : (
-                        <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                            {sharedAxes}
-                            {keys.map((key) => (
-                                <Line
-                                    key={key.dataKey}
-                                    type="linear"
-                                    dataKey={key.dataKey}
-                                    name={key.name}
-                                    stroke={key.color}
-                                    strokeWidth={2}
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    dot={rows.length <= 12 ? { r: 4, fill: key.color, stroke: "var(--card)", strokeWidth: 2 } : false}
-                                    activeDot={{ r: 5, fill: key.color, stroke: "var(--card)", strokeWidth: 2 }}
-                                    isAnimationActive={false}
-                                />
-                            ))}
-                        </LineChart>
-                    )}
-                </ResponsiveContainer>
-            </div>
+            <ChartLegend
+                items={[
+                    ...keys.map((key) => ({ label: key.name, color: key.color, value: formatINRWhole(sumOf(rows, key.dataKey)) })),
+                    ...(extraLegend ? [extraLegend(rows)] : []),
+                ]}
+            />
+            <SeriesChart
+                data={rows}
+                series={keys}
+                type={chartType}
+                formatX={(value) => formatBucketLabel(granularity, value)}
+                formatLabel={(value) => formatBucketLabel(granularity, value, true)}
+                ariaLabel={summaryLabel}
+            />
         </DashCard>
     );
 };
@@ -110,8 +64,8 @@ export const SalesPurchaseChart = () => (
     <TwoSeriesChart
         title="Sales and purchases"
         keys={[
-            { dataKey: "sales", name: "Sales", color: BLUE },
-            { dataKey: "purchases", name: "Purchases", color: ORANGE },
+            { dataKey: "sales", name: "Sales", color: SERIES_1 },
+            { dataKey: "purchases", name: "Purchases", color: SERIES_2 },
         ]}
         href="/sales/invoices"
         hrefLabel="Sales"
@@ -120,14 +74,19 @@ export const SalesPurchaseChart = () => (
     />
 );
 
-// Money in and out are discrete amounts per period, so they are always bars
+// Money in and out are discrete amounts per period, so they are always bars; the net figure rides in the legend
 export const CashFlowChart = () => (
     <TwoSeriesChart
         title="Cash in and cash out"
+        type="bars"
         keys={[
-            { dataKey: "cashIn", name: "Cash in", color: BLUE, bar: true },
-            { dataKey: "cashOut", name: "Cash out", color: ORANGE, bar: true },
+            { dataKey: "cashIn", name: "Cash in", color: SERIES_1 },
+            { dataKey: "cashOut", name: "Cash out", color: SERIES_2 },
         ]}
+        extraLegend={(rows) => {
+            const net = sumOf(rows, "cashIn") - sumOf(rows, "cashOut");
+            return { label: "Net", color: "var(--muted-foreground)", value: `${net < 0 ? "−" : "+"}${formatINRWhole(Math.abs(net))}` };
+        }}
         href="/accounts/transactions"
         hrefLabel="Transactions"
         summaryLabel="Cash in and cash out over the selected period"

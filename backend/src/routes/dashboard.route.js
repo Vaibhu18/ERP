@@ -7,6 +7,8 @@ import {
     dashboardInventory,
     dashboardSummary,
     dashboardTrends,
+    dashboardWorkforce,
+    triggerDailySummaryEmail,
 } from "../controllers/dashboard.controller.js";
 
 const router = Router();
@@ -19,5 +21,9 @@ router.get("/ageing", authenticate, dashboardAgeing);
 router.get("/inventory", authenticate, dashboardInventory);
 router.get("/alerts", authenticate, dashboardAlerts);
 router.get("/activity", authenticate, dashboardActivity);
+router.get("/workforce", authenticate, dashboardWorkforce);
+
+// Manual trigger for testing daily summary email (authenticated)
+router.post("/send-daily-summary-test", authenticate, triggerDailySummaryEmail);
 
 export default router;

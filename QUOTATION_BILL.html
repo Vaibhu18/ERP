@@ -6,6 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Commercial Quotation - VCODE.DEV ERP</title>
 
+    <!-- Same typeface as the sale / purchase bills (Noto Sans); falls back to system fonts offline -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+
     <!-- ============================================================== -->
     <!-- CLIENT INFORMATION (Edit these 5 variables for any new client) -->
     <!-- ============================================================== -->
@@ -18,23 +23,16 @@
 
         // Automatically injects variables into the quotation
         function applyClientVariables() {
-            const nameEl = document.getElementById("client-name");
-            if (nameEl) nameEl.textContent = companyName;
-
-            const addrEl = document.getElementById("client-address");
-            if (addrEl) addrEl.textContent = address;
-
-            const phoneEl = document.getElementById("client-phone");
-            if (phoneEl) phoneEl.textContent = phone;
-
-            const emailEl = document.getElementById("client-email");
-            if (emailEl) emailEl.textContent = email;
-
-            const gstinEl = document.getElementById("client-gstin");
-            if (gstinEl) gstinEl.textContent = GSTIN;
-
-            const sigEl = document.getElementById("client-sig-name");
-            if (sigEl) sigEl.textContent = companyName;
+            const set = (id, value) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = value;
+            };
+            set("client-name", companyName);
+            set("client-address", address);
+            set("client-phone", phone);
+            set("client-email", email);
+            set("client-gstin", GSTIN);
+            set("client-sig-name", companyName);
         }
 
         if (document.readyState === "loading") {
@@ -46,383 +44,514 @@
     <!-- ============================================================== -->
 
     <style>
+        /* Colours and tones are the bill PDFs' (frontend/src/lib/pdf/theme.js) */
         :root {
-            --primary: #5247e6;
-            --primary-dark: #191426;
-            --primary-hover: #4338ca;
-            --purple-light: #f5f3ff;
-            --purple-badge: #ede9fe;
-            --border: #dfd8f5;
-            --text: #191426;
-            --muted: #625c74;
-            --bg: #f9f8fc;
+            --accent: #534685;
+            --accent-soft: #efedf6;
+            --ink: #0f172a;
+            --text: #334155;
+            --muted: #64748b;
+            --faint: #94a3b8;
+            --line: #e2e8f0;
+            --surface: #f8fafc;
+            --success: #15803d;
         }
 
         * {
             box-sizing: border-box;
             margin: 0;
             padding: 0;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", "Helvetica Neue", Arial, sans-serif;
         }
 
         body {
-            background: var(--bg);
+            font-family: "Noto Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: #eceaf3;
             color: var(--text);
-            font-size: 13px;
-            line-height: 1.5;
-            padding: 24px
+            font-size: 9pt;
+            line-height: 1.45;
+            padding: 24px 12px;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
         }
 
-        .quotation {
-            max-width: 850px;
-            margin: auto;
+        /* One A4 sheet */
+        .sheet {
+            width: 210mm;
+            max-width: 100%;
+            min-height: 297mm;
+            margin: 0 auto;
             background: #fff;
-            padding: 42px 46px;
-            box-shadow: 0 4px 18px rgba(0, 0, 0, .06)
+            padding: 30px 36px 58px;
+            position: relative;
+            box-shadow: 0 4px 18px rgba(15, 23, 42, .08);
         }
 
         .actions {
             display: flex;
             justify-content: flex-end;
-            margin-bottom: 22px
+            margin-bottom: 16px;
         }
 
         .btn {
             border: 0;
-            background: var(--primary);
+            background: var(--accent);
             color: #fff;
-            padding: 9px 16px;
+            padding: 8px 16px;
             border-radius: 6px;
-            font-weight: 600;
+            font: 600 9pt "Noto Sans", "Segoe UI", sans-serif;
             cursor: pointer;
-            transition: background 0.2s;
         }
 
         .btn:hover {
-            background: var(--primary-hover);
+            filter: brightness(1.1);
         }
 
-        .header {
+        /* Letterhead */
+        .letterhead {
             display: flex;
             justify-content: space-between;
-            gap: 25px;
-            padding-bottom: 20px;
-            border-bottom: 2px solid var(--primary);
-            margin-bottom: 22px
+            align-items: flex-start;
+            gap: 16px;
         }
 
         .brand {
             display: flex;
-            align-items: center;
-            gap: 13px
+            align-items: flex-start;
+            flex: 1;
+            gap: 10px;
         }
 
         .brand img {
-            width: 58px;
-            height: 58px;
+            width: 44px;
+            height: 44px;
             object-fit: contain;
-            border-radius: 12px;
-            box-shadow: 0 3px 10px rgba(82, 71, 230, 0.14);
+            border-radius: 6px;
         }
 
-        .brand h1 {
-            font-size: 24px;
-            color: var(--primary-dark);
-            letter-spacing: .2px
-        }
-
-        .brand p {
-            font-size: 11.5px;
-            color: var(--muted);
-            margin-top: 2px
-        }
-
-        .brand .seller-legal {
-            font-size: 9.5px;
-            color: var(--muted);
-            margin-top: 3px;
-        }
-
-        .brand .seller-legal span {
-            color: var(--text);
-        }
-
-        .meta {
-            text-align: right
-        }
-
-        .meta h2 {
-            font-size: 18px;
-            color: var(--primary-dark);
-            margin-bottom: 7px
-        }
-
-        .meta div {
-            font-size: 11.5px;
-            color: var(--muted);
-            margin: 2px 0
-        }
-
-        .meta strong {
-            color: var(--text)
-        }
-
-        .parties {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 18px;
-            margin-bottom: 25px
-        }
-
-        .card {
-            border: 1px solid var(--border);
-            border-radius: 5px;
-            padding: 14px 16px
-        }
-
-        .card-title {
-            font-size: 10.5px;
+        .brand-name {
+            font-size: 16pt;
             font-weight: 700;
-            text-transform: uppercase;
+            color: var(--accent);
+            line-height: 1.2;
+        }
+
+        .brand-company {
+            font-size: 9.5pt;
+            font-weight: 600;
+            color: var(--ink);
+            margin-top: 1px;
+        }
+
+        .brand-line {
+            font-size: 8pt;
             color: var(--muted);
-            letter-spacing: .5px;
-            margin-bottom: 7px
+            margin-top: 1.5px;
+            line-height: 1.35;
         }
 
-        .card-name {
-            font-size: 14px;
+        .doc-block {
+            width: 270px;
+            flex-shrink: 0;
+            text-align: right;
+        }
+
+        .doc-title {
+            font-size: 14pt;
             font-weight: 700;
-            color: var(--primary-dark);
-            margin-bottom: 3px
+            color: var(--ink);
+            letter-spacing: .6px;
+            margin-bottom: 4px;
+            white-space: nowrap;
         }
 
-        .card p {
-            font-size: 11.5px;
-            color: #4f5d68;
-            margin: 2px 0
+        .meta-row {
+            display: flex;
+            justify-content: flex-end;
+            gap: 6px;
+            margin-top: 2px;
+        }
+
+        .meta-label {
+            font-size: 8pt;
+            color: var(--muted);
+        }
+
+        .meta-value {
+            font-size: 8.5pt;
+            font-weight: 600;
+            color: var(--ink);
+        }
+
+        .badge {
+            display: inline-block;
+            margin-top: 6px;
+            padding: 2.5px 8px;
+            border-radius: 10px;
+            background: var(--accent-soft);
+            color: var(--accent);
+            font-size: 7.5pt;
+            font-weight: 700;
+            letter-spacing: .6px;
+        }
+
+        .rule {
+            height: 2px;
+            background: var(--accent);
+            border-radius: 1px;
+            margin: 12px 0 14px;
+        }
+
+        /* Sections */
+        .section {
+            margin-bottom: 12px;
         }
 
         .section-title {
-            font-size: 14px;
+            font-size: 8pt;
             font-weight: 700;
-            color: var(--primary-dark);
-            margin: 22px 0 9px
+            color: var(--accent);
+            letter-spacing: .8px;
+            text-transform: uppercase;
+            margin-bottom: 5px;
         }
 
+        .two-col {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .two-col > div {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .party {
+            border: .75pt solid var(--line);
+            border-radius: 6px;
+            padding: 8px 10px;
+            flex: 1;
+        }
+
+        .party-name {
+            font-size: 11pt;
+            font-weight: 700;
+            color: var(--ink);
+            margin-bottom: 2px;
+        }
+
+        .party p {
+            font-size: 8.5pt;
+            color: var(--text);
+            margin-top: 1px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            border: .75pt solid var(--line);
+            border-radius: 6px;
+            background: var(--surface);
+            padding: 6px 4px;
+            flex: 1;
+        }
+
+        .cell {
+            padding: 4px 6px;
+        }
+
+        .cell.wide {
+            grid-column: 1 / -1;
+        }
+
+        .cell-label {
+            font-size: 7.5pt;
+            color: var(--muted);
+            margin-bottom: 1px;
+        }
+
+        .cell-value {
+            font-size: 9pt;
+            font-weight: 600;
+            color: var(--ink);
+        }
+
+        .cell-value.accent {
+            color: var(--accent);
+        }
+
+        /* Modules */
         .modules {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
-            gap: 7px 18px;
-            border: 1px solid var(--border);
-            background: #faf8ff;
+            gap: 4px 14px;
+            border: .75pt solid var(--line);
+            background: var(--surface);
             border-radius: 6px;
-            padding: 12px 15px;
-            margin-bottom: 22px
+            padding: 8px 12px;
         }
 
         .module {
-            font-size: 11.5px;
-            color: #394650
+            font-size: 8.5pt;
+            color: var(--text);
         }
 
         .module::before {
             content: "✓";
-            color: var(--primary);
-            font-weight: bold;
-            margin-right: 6px
+            color: var(--accent);
+            font-weight: 700;
+            margin-right: 6px;
         }
 
+        /* Table */
         table {
             width: 100%;
-            border-collapse: collapse;
-            margin-bottom: 18px
+            border-collapse: separate;
+            border-spacing: 0;
+            border: .75pt solid var(--line);
+            border-radius: 6px;
+            overflow: hidden;
         }
 
         th {
-            background: var(--primary);
+            background: var(--accent);
             color: #fff;
             text-align: left;
-            padding: 9px 10px;
-            font-size: 11.5px
+            font-size: 8pt;
+            font-weight: 700;
+            padding: 6px 7px;
         }
 
         td {
-            padding: 10px;
-            border-bottom: 1px solid var(--border);
-            font-size: 12px;
-            vertical-align: top
+            padding: 5.5px 7px;
+            font-size: 8.5pt;
+            border-top: .75pt solid var(--line);
+            vertical-align: top;
+        }
+
+        tbody tr:nth-child(even) td {
+            background: var(--surface);
         }
 
         .num {
             text-align: right;
-            white-space: nowrap
+            white-space: nowrap;
         }
 
-        .item-title {
+        .strong {
             font-weight: 700;
-            color: var(--primary-dark)
+            color: var(--ink);
         }
 
-        .item-desc {
-            font-size: 10.8px;
+        .sub {
+            font-size: 7.5pt;
             color: var(--muted);
-            margin-top: 3px
+            margin-top: 1px;
         }
 
-        .highlight {
-            background: var(--purple-light)
-        }
-
-        .summary {
-            display: flex;
-            justify-content: flex-end;
-            margin-bottom: 20px
-        }
-
-        .totals {
-            width: 330px;
-            border: 1px solid var(--border);
-            border-radius: 5px;
-            padding: 12px 15px
-        }
-
-        .row {
-            display: flex;
-            justify-content: space-between;
-            padding: 4px 0;
-            color: #53616d;
-            font-size: 12px
-        }
-
-        .row strong {
-            color: var(--text)
-        }
-
-        .grand {
-            border-top: 2px solid var(--primary);
-            margin-top: 6px;
-            padding-top: 8px;
-            font-size: 15px;
+        /* Notes */
+        .note-title {
+            font-size: 8pt;
             font-weight: 700;
-            color: var(--primary-dark)
+            color: var(--ink);
+            margin-bottom: 2px;
         }
 
         .note {
-            font-size: 10.5px;
+            font-size: 8pt;
             color: var(--muted);
-            margin-top: 7px
+            line-height: 1.45;
         }
 
-        .savings {
-            border: 1px solid #d4cbf7;
-            background: var(--purple-light);
+        .note strong {
+            color: var(--accent);
+        }
+
+        /* Summary */
+        .summary {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-top: 12px;
+            gap: 18px;
+        }
+
+        .summary-left {
+            flex: 1;
+        }
+
+        .summary-left .note-title:not(:first-child) {
+            margin-top: 8px;
+        }
+
+        .closing {
+            font-size: 11pt;
+            font-weight: 700;
+            color: var(--accent);
+            margin-top: 10px;
+        }
+
+        .totals {
+            width: 230px;
+            flex-shrink: 0;
+        }
+
+        .total-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 3px 2px;
+        }
+
+        .total-label {
+            font-size: 8.5pt;
+            color: var(--muted);
+        }
+
+        .total-value {
+            font-size: 9pt;
+            font-weight: 600;
+            color: var(--ink);
+        }
+
+        .grand {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: var(--accent);
             border-radius: 6px;
-            padding: 12px 15px;
-            margin-bottom: 22px
+            padding: 8px 10px;
+            margin-top: 4px;
         }
 
-        .savings strong {
-            color: var(--primary);
+        .grand-label {
+            font-size: 8.5pt;
+            font-weight: 700;
+            color: #fff;
+            letter-spacing: .6px;
+            text-transform: uppercase;
+        }
+
+        .grand-value {
+            font-size: 13pt;
+            font-weight: 700;
+            color: #fff;
         }
 
         .terms {
-            border-top: 1px solid var(--border);
-            padding-top: 16px;
-            margin-top: 22px
-        }
-
-        .terms h3 {
-            font-size: 13px;
-            margin-bottom: 7px;
-            color: var(--primary-dark)
+            margin-top: 14px;
         }
 
         .terms ol {
-            padding-left: 17px
+            padding-left: 14px;
         }
 
         .terms li {
-            font-size: 10.8px;
-            color: #596773;
-            margin: 3px 0
+            font-size: 8pt;
+            color: var(--muted);
+            line-height: 1.45;
+            margin-top: 1.5px;
         }
 
+        .terms li strong {
+            color: var(--ink);
+        }
+
+        /* Signatures */
         .signatures {
             display: flex;
             justify-content: space-between;
-            gap: 50px;
-            margin-top: 42px
+            margin-top: 34px;
         }
 
         .sig {
-            width: 210px;
-            text-align: center
+            width: 180px;
+            text-align: center;
         }
 
-        .line {
-            border-top: 1px solid #9aa7b2;
-            margin-bottom: 6px
+        .sig .line {
+            border-top: .75pt solid var(--faint);
+            margin-bottom: 4px;
         }
 
         .sig strong {
-            font-size: 11.5px
+            display: block;
+            font-size: 8.5pt;
+            font-weight: 600;
+            color: var(--ink);
         }
 
         .sig span {
             display: block;
-            font-size: 10.5px;
-            color: var(--muted)
+            font-size: 7.5pt;
+            color: var(--muted);
         }
 
         .footer {
-            border-top: 1px solid var(--border);
-            margin-top: 28px;
-            padding-top: 10px;
-            text-align: center;
-            font-size: 10px;
-            color: var(--muted)
+            position: absolute;
+            left: 36px;
+            right: 36px;
+            bottom: 22px;
+            border-top: .75pt solid var(--line);
+            padding-top: 6px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 7pt;
+            color: var(--faint);
         }
 
-        @media(max-width:650px) {
+        @media (max-width: 650px) {
             body {
-                padding: 0
+                padding: 0;
             }
 
-            .quotation {
-                padding: 25px 18px;
-                box-shadow: none
+            .sheet {
+                padding: 22px 16px 60px;
+                box-shadow: none;
+                min-height: 0;
             }
 
-            .header,
-            .parties {
+            .letterhead,
+            .summary {
+                flex-direction: column;
+            }
+
+            .doc-block {
+                width: 100%;
+                text-align: left;
+            }
+
+            .meta-row {
+                justify-content: flex-start;
+            }
+
+            .two-col {
                 grid-template-columns: 1fr;
-                display: grid
-            }
-
-            .meta {
-                text-align: left
             }
 
             .modules {
-                grid-template-columns: 1fr 1fr
-            }
-
-            .summary {
-                justify-content: stretch
+                grid-template-columns: 1fr 1fr;
             }
 
             .totals {
-                width: 100%
+                width: 100%;
             }
 
             .signatures {
-                gap: 20px
+                gap: 16px;
+            }
+
+            .footer {
+                left: 16px;
+                right: 16px;
+                flex-direction: column;
+                gap: 2px;
             }
         }
 
         @page {
             size: A4 portrait;
-            margin: 0mm;
+            margin: 0;
         }
 
         @media print {
@@ -430,319 +559,191 @@
             html,
             body {
                 background: #fff;
-                margin: 0;
                 padding: 0;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-                height: 100%;
-                overflow: hidden;
+                margin: 0;
             }
 
-            .quotation {
+            .sheet {
+                width: 210mm;
+                height: 297mm;
+                min-height: 0;
                 box-shadow: none;
-                max-width: 100%;
-                width: 100%;
                 margin: 0;
-                padding: 10mm 14mm 8mm;
-                page-break-inside: avoid;
+                overflow: hidden;
             }
 
             .no-print {
                 display: none !important;
-            }
-
-            .header {
-                padding-bottom: 10px;
-                margin-bottom: 12px;
-            }
-
-            .brand img {
-                width: 46px;
-                height: 46px;
-            }
-
-            .brand h1 {
-                font-size: 20px;
-            }
-
-            .brand p {
-                font-size: 10.5px;
-            }
-
-            .brand .seller-legal {
-                font-size: 8.5px;
-            }
-
-            .meta h2 {
-                font-size: 15px;
-                margin-bottom: 4px;
-            }
-
-            .meta div {
-                font-size: 10.5px;
-                margin: 1px 0;
-            }
-
-            .parties {
-                gap: 12px;
-                margin-bottom: 12px;
-            }
-
-            .card {
-                padding: 8px 12px;
-            }
-
-            .card-title {
-                font-size: 9.5px;
-                margin-bottom: 4px;
-            }
-
-            .card-name {
-                font-size: 13px;
-                margin-bottom: 2px;
-            }
-
-            .card p {
-                font-size: 10.5px;
-                margin: 1px 0;
-            }
-
-            .section-title {
-                font-size: 12px;
-                margin: 10px 0 5px;
-            }
-
-            .modules {
-                gap: 4px 10px;
-                padding: 6px 10px;
-                margin-bottom: 10px;
-            }
-
-            .module {
-                font-size: 10px;
-            }
-
-            table {
-                margin-bottom: 8px;
-            }
-
-            th {
-                padding: 5px 8px;
-                font-size: 10.5px;
-            }
-
-            td {
-                padding: 5px 8px;
-                font-size: 10.5px;
-            }
-
-            .item-desc {
-                font-size: 9.5px;
-                margin-top: 1px;
-            }
-
-            .savings {
-                padding: 6px 10px;
-                margin-bottom: 8px;
-                font-size: 10px;
-            }
-
-            .summary {
-                margin-bottom: 8px;
-            }
-
-            .totals {
-                width: 290px;
-                padding: 6px 10px;
-            }
-
-            .row {
-                padding: 1.5px 0;
-                font-size: 10.5px;
-            }
-
-            .grand {
-                margin-top: 3px;
-                padding-top: 4px;
-                font-size: 12.5px;
-            }
-
-            .note {
-                font-size: 9px;
-                margin-top: 3px;
-            }
-
-            .terms {
-                padding-top: 6px;
-                margin-top: 8px;
-            }
-
-            .terms h3 {
-                font-size: 11px;
-                margin-bottom: 3px;
-            }
-
-            .terms ol {
-                padding-left: 14px;
-            }
-
-            .terms li {
-                font-size: 9px;
-                margin: 1px 0;
-                line-height: 1.35;
-            }
-
-            .signatures {
-                margin-top: 16px;
-                gap: 30px;
-            }
-
-            .sig {
-                width: 170px;
-            }
-
-            .sig strong {
-                font-size: 10.5px;
-            }
-
-            .sig span {
-                font-size: 9.5px;
-            }
-
-            .footer {
-                margin-top: 10px;
-                padding-top: 6px;
-                font-size: 9px;
             }
         }
     </style>
 </head>
 
 <body>
-    <div class="quotation">
+    <div class="sheet">
 
         <div class="actions no-print">
             <button class="btn" onclick="window.print()">Print / Save as PDF</button>
         </div>
 
-        <header class="header">
+        <!-- Letterhead -->
+        <header class="letterhead">
             <div class="brand">
                 <img src="logo.png" onerror="this.onerror=null; this.src='frontend/src/assets/vcode.png';"
                     alt="VCODE.DEV Logo">
                 <div>
-                    <h1>VCODE.DEV</h1>
-                    <p>Crafting Modern Software Solutions</p>
-                    <p>Email: vcode.dev18@gmail.com | Contact: +91 86051 12318</p>
-                    <p class="seller-legal">Business Address: <span>Mahila Society, Baramati, Maharashtra 413133</span>
-                        | GSTIN:
-                        <span>27AABCF8901Z1Z5</span>
-                    </p>
+                    <div class="brand-name">VCODE.DEV</div>
+                    <div class="brand-company">Crafting Modern Software Solutions</div>
+                    <div class="brand-line">Mahila Society, Baramati, Maharashtra 413133</div>
+                    <div class="brand-line">+91 86051 12318 &nbsp;·&nbsp; vcode.dev18@gmail.com</div>
+                    <div class="brand-line">GSTIN: 27AABCF8901Z1Z5</div>
                 </div>
             </div>
-            <div class="meta">
-                <h2>COMMERCIAL QUOTATION</h2>
-                <div><strong>Quotation No.:</strong> QUO-2026-001</div>
-                <div><strong>Date:</strong> 02 October 2026</div>
-                <div><strong>Valid Until:</strong> 01 November 2026</div>
+            <div class="doc-block">
+                <div class="doc-title">COMMERCIAL QUOTATION</div>
+                <div class="meta-row"><span class="meta-label">No.</span><span class="meta-value">QUO-2026-001</span>
+                </div>
+                <div class="meta-row"><span class="meta-label">Date</span><span class="meta-value">02 Oct 2026</span>
+                </div>
+                <div class="meta-row"><span class="meta-label">Valid until</span><span class="meta-value">01 Nov
+                        2026</span></div>
+                <span class="badge">QUOTATION</span>
             </div>
         </header>
+        <div class="rule"></div>
 
-        <section class="parties">
-            <div class="card">
-                <div class="card-title">Quotation For</div>
-                <div class="card-name" id="client-name">Swara Enterprises</div>
-                <p id="client-address">Mahila Society, Baramati, Maharashtra 413133</p>
-                <p>Phone: <span id="client-phone">+91 98765 43210</span></p>
-                <p>Email: <span id="client-email">client@swaraenterprises.com</span></p>
-                <p>GSTIN: <span id="client-gstin">27AABCF8901Z1Z5</span></p>
+        <!-- Client + plan -->
+        <section class="two-col">
+            <div>
+                <div class="section-title">Quotation For</div>
+                <div class="party">
+                    <div class="party-name" id="client-name">Swara Enterprises</div>
+                    <p id="client-address">Mahila Society, Baramati, Maharashtra 413133</p>
+                    <p>Phone: <span id="client-phone">+91 98765 43210</span></p>
+                    <p>Email: <span id="client-email">client@swaraenterprises.com</span></p>
+                    <p>GSTIN: <span id="client-gstin">27AABCF8901Z1Z5</span></p>
+                </div>
             </div>
-            <div class="card">
-                <div class="card-title">Product / Service</div>
-                <div class="card-name">VCODE.DEV ERP (Business Plan)</div>
-                <p>Cloud-based ERP covering up to 5 users with access to all 15 modules.</p>
-                <p><strong>Billing:</strong> Subscription-based (Monthly / Annual)</p>
-                <p><strong>Inclusions:</strong> Cloud hosting, daily automated backups, bug fixes & updates</p>
-                <p><strong>Support:</strong> 24/7 Tech Support (via WhatsApp & Email)</p>
-                <p><strong>Payment:</strong> Advance payment for the selected billing period</p>
-                <p><strong>Tax:</strong> GST @ 18%</p>
+            <div>
+                <div class="section-title">Plan &amp; Terms</div>
+                <div class="grid">
+                    <div class="cell wide">
+                        <div class="cell-label">Product / Service</div>
+                        <div class="cell-value accent">VCODE.DEV ERP (Business Plan)</div>
+                    </div>
+                    <div class="cell">
+                        <div class="cell-label">Users &amp; modules</div>
+                        <div class="cell-value">Up to 5 users · 15 modules</div>
+                    </div>
+                    <div class="cell">
+                        <div class="cell-label">Billing</div>
+                        <div class="cell-value">Monthly / Annual</div>
+                    </div>
+                    <div class="cell">
+                        <div class="cell-label">Payment</div>
+                        <div class="cell-value">Advance, per billing period</div>
+                    </div>
+                    <div class="cell">
+                        <div class="cell-label">Tax</div>
+                        <div class="cell-value">GST @ 18%</div>
+                    </div>
+                    <div class="cell wide">
+                        <div class="cell-label">Inclusions &amp; support</div>
+                        <div class="cell-value">Cloud hosting, daily backups, updates · 24/7 support (WhatsApp &amp;
+                            Email)</div>
+                    </div>
+                </div>
             </div>
         </section>
 
-        <div class="section-title">ERP Modules Included</div>
-        <div class="modules">
-            <div class="module">Dashboard & Analytics</div>
-            <div class="module">Production Management</div>
-            <div class="module">Inventory & Stock</div>
-            <div class="module">Purchase Management</div>
-            <div class="module">Sales & Invoicing</div>
-            <div class="module">Customer & Party Management</div>
-            <div class="module">Accounts & Ledger</div>
-            <div class="module">Receivables & Payables</div>
-            <div class="module">Expenses & Cash</div>
-            <div class="module">Employee Management</div>
-            <div class="module">Attendance & Payroll</div>
-            <div class="module">Reports</div>
-            <div class="module">User & Access Management</div>
-            <div class="module">Cloud Backup</div>
-            <div class="module">24/7 Tech Support & Updates</div>
-        </div>
-
-        <div class="section-title">Subscription Pricing</div>
-        <table>
-            <thead>
-                <tr>
-                    <th style="width:7%">#</th>
-                    <th>Plan</th>
-                    <th class="num" style="width:17%">Base Price</th>
-                    <th class="num" style="width:17%">GST 18%</th>
-                    <th class="num" style="width:18%">Total</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr>
-                    <td>1</td>
-                    <td>
-                        <div class="item-title">Monthly ERP Subscription</div>
-                        <div class="item-desc">Access for 1 month. Recurring monthly billing.</div>
-                    </td>
-                    <td class="num">₹2,999.00</td>
-                    <td class="num">₹539.82</td>
-                    <td class="num"><strong>₹3,538.82</strong></td>
-                </tr>
-                <tr class="highlight">
-                    <td>2</td>
-                    <td>
-                        <div class="item-title">Annual ERP Subscription</div>
-                        <div class="item-desc">12 months of ERP access. Annual price is calculated as 11 months of the
-                            monthly base subscription, with 12 months of ERP access.</div>
-                    </td>
-                    <td class="num">₹32,989.00</td>
-                    <td class="num">₹5,938.02</td>
-                    <td class="num"><strong>₹38,927.02</strong></td>
-                </tr>
-            </tbody>
-        </table>
-
-        <div class="savings">
-            <strong>Annual Plan Benefit:</strong>
-            Pay for 11 months and receive 12 months of ERP access (1 month free).
-            Compared with 12 monthly payments, the annual plan saves <strong>₹3,538.82 including GST</strong>.
-        </div>
-
-        <div class="summary">
-            <div class="totals">
-                <div class="row"><span>Annual subscription</span><strong>₹32,989.00</strong></div>
-                <div class="row"><span>CGST @ 9%</span><span>₹2,969.01</span></div>
-                <div class="row"><span>SGST @ 9%</span><span>₹2,969.01</span></div>
-                <div class="row"><span>Total GST @ 18%</span><strong>₹5,938.02</strong></div>
-                <div class="row grand"><span>Annual Total</span><span>₹38,927.02</span></div>
-                <div class="note">Amount payable: Thirty-eight thousand nine hundred twenty-seven rupees and two paise
-                    only.</div>
+        <!-- Modules -->
+        <section class="section">
+            <div class="section-title">ERP Modules Included</div>
+            <div class="modules">
+                <div class="module">Dashboard &amp; Analytics</div>
+                <div class="module">Production Management</div>
+                <div class="module">Inventory &amp; Stock</div>
+                <div class="module">Purchase Management</div>
+                <div class="module">Sales &amp; Invoicing</div>
+                <div class="module">Customer &amp; Party Management</div>
+                <div class="module">Accounts &amp; Ledger</div>
+                <div class="module">Receivables &amp; Payables</div>
+                <div class="module">Expenses &amp; Cash</div>
+                <div class="module">Employee Management</div>
+                <div class="module">Attendance &amp; Payroll</div>
+                <div class="module">Reports</div>
+                <div class="module">User &amp; Access Management</div>
+                <div class="module">Cloud Backup</div>
+                <div class="module">24/7 Tech Support &amp; Updates</div>
             </div>
-        </div>
+        </section>
 
-        <div class="terms">
-            <h3>Terms & Conditions</h3>
+        <!-- Pricing -->
+        <section class="section">
+            <div class="section-title">Subscription Pricing</div>
+            <table>
+                <thead>
+                    <tr>
+                        <th style="width:6%; text-align:center">#</th>
+                        <th>Plan</th>
+                        <th class="num" style="width:17%">Base Price</th>
+                        <th class="num" style="width:17%">GST 18%</th>
+                        <th class="num" style="width:18%">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="text-align:center">1</td>
+                        <td>
+                            <div class="strong">Monthly ERP Subscription</div>
+                            <div class="sub">Access for 1 month. Recurring monthly billing.</div>
+                        </td>
+                        <td class="num">₹2,999.00</td>
+                        <td class="num">₹539.82</td>
+                        <td class="num strong">₹3,538.82</td>
+                    </tr>
+                    <tr>
+                        <td style="text-align:center">2</td>
+                        <td>
+                            <div class="strong">Annual ERP Subscription</div>
+                            <div class="sub">12 months of ERP access, charged as 11 months of the monthly base
+                                subscription.</div>
+                        </td>
+                        <td class="num">₹32,989.00</td>
+                        <td class="num">₹5,938.02</td>
+                        <td class="num strong">₹38,927.02</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <!-- Summary -->
+        <section class="summary">
+            <div class="summary-left">
+                <div class="note-title">Amount in Words</div>
+                <div class="note">Rupees Thirty Eight Thousand Nine Hundred Twenty Seven and Two Paise Only</div>
+
+                <div class="note-title">Annual Plan Benefit</div>
+                <div class="note">Pay for 11 months and receive 12 months of ERP access (1 month free). Compared with
+                    12 monthly payments, the annual plan saves <strong>₹3,538.82 including GST</strong>.</div>
+
+                <div class="closing">Thank you for your interest</div>
+            </div>
+            <div class="totals">
+                <div class="total-row"><span class="total-label">Annual subscription</span><span
+                        class="total-value">₹32,989.00</span></div>
+                <div class="total-row"><span class="total-label">CGST @ 9%</span><span class="total-value">+
+                        ₹2,969.01</span></div>
+                <div class="total-row"><span class="total-label">SGST @ 9%</span><span class="total-value">+
+                        ₹2,969.01</span></div>
+                <div class="grand"><span class="grand-label">Annual Total</span><span
+                        class="grand-value">₹38,927.02</span></div>
+            </div>
+        </section>
+
+        <!-- Terms -->
+        <section class="terms">
+            <div class="note-title">Terms &amp; Conditions</div>
             <ol>
                 <li>All base prices are exclusive of GST. The GST-inclusive totals shown above are the amounts payable.
                 </li>
@@ -750,20 +751,21 @@
                 <li>Annual subscription is ₹32,989 + 18% GST = ₹38,927.02 for 12 months of access.</li>
                 <li>The annual plan provides 12 months of access while charging the equivalent of 11 monthly base
                     subscriptions.</li>
-                <li><strong>Payment Terms:</strong> Subscription fees are payable in advance for the selected billing
+                <li><strong>Payment terms:</strong> subscription fees are payable in advance for the selected billing
                     period.</li>
                 <li>This quotation is valid until 01 November 2026.</li>
                 <li>ERP features, support, hosting, backups and limits are subject to the final service agreement and
                     plan configuration.</li>
                 <li>This quotation is subject to client acceptance and confirmation by VCODE.DEV.</li>
             </ol>
-        </div>
+        </section>
 
+        <!-- Signatures -->
         <div class="signatures">
             <div class="sig">
                 <div class="line"></div>
                 <strong>Authorized Signatory</strong>
-                <span>VCODE.DEV</span>
+                <span>For VCODE.DEV</span>
             </div>
             <div class="sig">
                 <div class="line"></div>
@@ -772,9 +774,10 @@
             </div>
         </div>
 
-        <!-- <div class="footer">
-            VCODE.DEV · Crafting Modern Software Solutions · Email: vcode.dev18@gmail.com · Contact: +91 86051 12318
-        </div> -->
+        <div class="footer">
+            <span>Computer-generated document from VCODE.DEV. No signature is required unless stated.</span>
+            <span>Page 1 of 1</span>
+        </div>
 
     </div>
 </body>

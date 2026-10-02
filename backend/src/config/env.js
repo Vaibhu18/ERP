@@ -25,6 +25,34 @@ const ENV = Object.freeze({
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || "refresh_secret_key",
   JWT_REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN || "7d",
 
+  // Client branding printed on emails (same values the frontend reads as VITE_API_CLIENT_*); empty ones are not printed
+  CLIENT_NAME: (process.env.CLIENT_NAME || "").trim(),
+  CLIENT_COMPANY_NAME: (process.env.CLIENT_COMPANY_NAME || "").trim(),
+  CLIENT_ADDRESS: (process.env.CLIENT_ADDRESS || "").trim(),
+  CLIENT_PHONE: (process.env.CLIENT_PHONE || "").trim(),
+  CLIENT_EMAIL: (process.env.CLIENT_EMAIL || "").trim(),
+  CLIENT_GSTIN: (process.env.CLIENT_GSTIN || "").trim(),
+  POWERED_BY: (process.env.POWERED_BY || "VCODE.DEV").trim(),
+
+  // Email Notification System Configuration
+  EMAIL_SERVICE: process.env.EMAIL_SERVICE || "gmail",
+  EMAIL_USER: process.env.EMAIL_USER || "",
+  EMAIL_PASS: process.env.EMAIL_PASS || "",
+  // The sender display name defaults to the client's company name; set EMAIL_FROM only to override the whole header
+  EMAIL_FROM: process.env.EMAIL_FROM || "",
+  // Email each bill to the customer / supplier too when they have an email address (set false to turn off)
+  CLIENT_BILL_EMAILS_ENABLED: process.env.CLIENT_BILL_EMAILS_ENABLED !== "false",
+  OWNER_NOTIFICATION_EMAILS: (process.env.OWNER_NOTIFICATION_EMAILS || "")
+    .split(",")
+    .map((e) => e.trim())
+    .filter(Boolean),
+
+  // Daily Business Summary Cron (6:00 PM IST)
+  DAILY_SUMMARY_ENABLED: process.env.DAILY_SUMMARY_ENABLED !== "false",
+  DAILY_SUMMARY_CRON: process.env.DAILY_SUMMARY_CRON || "0 18 * * *",
+  DAILY_SUMMARY_TIMEZONE: process.env.DAILY_SUMMARY_TIMEZONE || "Asia/Kolkata",
+  // Vercel Cron calls /api/v1/cron/daily-summary with "Authorization: Bearer <CRON_SECRET>"
+  CRON_SECRET: process.env.CRON_SECRET || "",
 });
 
 export default ENV;

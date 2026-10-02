@@ -23,7 +23,7 @@ const BarList = ({ rows, color = "var(--viz-1)", className }) => {
                                 {row.detail && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{row.detail}</span>}
                             </span>
                         </div>
-                        <div className="mt-1 h-2.5 w-full rounded-r-[4px] bg-muted" aria-hidden="true">
+                        <div className="mt-1 h-2.5 w-full rounded-r-[4px] bg-accent" aria-hidden="true">
                             <div className="h-full rounded-r-[4px]" style={{ width: `${width}%`, backgroundColor: color }} />
                         </div>
                     </li>

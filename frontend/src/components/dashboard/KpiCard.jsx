@@ -11,7 +11,7 @@ const VALUE_TONES = { positive: "text-positive", negative: "text-negative", neut
  * (sales), bad (expenses) or neither (purchases), so the colour reflects meaning, not direction.
  * Direction is always shown by the arrow and the sign as well.
  */
-const Delta = ({ current, previous, goodWhen = "neutral" }) => {
+const Delta = ({ current, previous, goodWhen = "neutral", solid = false }) => {
     const change = percentChange(current, previous);
     if (change === null) return null;
 
@@ -19,7 +19,7 @@ const Delta = ({ current, previous, goodWhen = "neutral" }) => {
     const up = rounded > 0;
     const Icon = rounded === 0 ? Minus : up ? ArrowUpRight : ArrowDownRight;
     const good = goodWhen === "neutral" || rounded === 0 ? null : (goodWhen === "up") === up;
-    const color = good === null ? "text-muted-foreground" : good ? "text-positive" : "text-negative";
+    const color = solid ? "text-primary-foreground" : good === null ? "text-muted-foreground" : good ? "text-positive" : "text-negative";
     const digits = Math.abs(rounded) >= 100 ? 0 : 1;
 
     return (
@@ -28,7 +28,7 @@ const Delta = ({ current, previous, goodWhen = "neutral" }) => {
             <span className="tabular-nums">
                 {rounded === 0 ? "No change" : `${up ? "+" : "−"}${Math.abs(rounded).toFixed(digits)}%`}
             </span>
-            <span className="font-normal text-muted-foreground">vs previous period</span>
+            <span className={cn("font-normal", solid ? "text-primary-foreground/80" : "text-muted-foreground")}>vs previous period</span>
         </p>
     );
 };
@@ -38,32 +38,36 @@ const Delta = ({ current, previous, goodWhen = "neutral" }) => {
  * With `href` the whole card links to the page that holds the detail. While the first load is
  * pending it shows a skeleton, never a zero.
  */
-const KpiCard = ({ label, value, caption, current, previous, goodWhen, tone = "neutral", href, loading = false, title, className }) => {
+const KpiCard = ({ label, value, caption, current, previous, goodWhen, tone = "neutral", solid = false, href, loading = false, title, className }) => {
     const Comp = href ? Link : "div";
+    const muted = solid ? "text-primary-foreground/80" : "text-muted-foreground";
     return (
         <Comp
             {...(href ? { to: href } : {})}
             title={title}
             className={cn(
-                "flex min-w-0 flex-col rounded-lg border border-border bg-card p-3.5 shadow-2xs sm:p-4",
+                "flex min-w-0 flex-col rounded-md border p-3.5 sm:p-4",
+                solid ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card",
                 href &&
-                    "outline-hidden transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring/60",
+                    (solid
+                        ? "outline-hidden transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-2"
+                        : "outline-hidden transition-colors hover:border-primary/40 hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/60"),
                 className,
             )}
         >
-            <p className="text-xs font-medium text-muted-foreground">{label}</p>
+            <p className={cn("text-[10px] font-bold tracking-[0.08em] uppercase", muted)}>{label}</p>
             {loading ? (
                 <>
-                    <Skeleton className="mt-2 h-7 w-3/4" />
-                    <Skeleton className="mt-2 h-3.5 w-1/2" />
+                    <Skeleton className={cn("mt-2 h-7 w-3/4", solid && "bg-primary-foreground/25")} />
+                    <Skeleton className={cn("mt-2 h-3.5 w-1/2", solid && "bg-primary-foreground/25")} />
                 </>
             ) : (
                 <>
-                    <p className={cn("mt-1 text-xl font-semibold tracking-tight break-words sm:text-2xl", VALUE_TONES[tone] || VALUE_TONES.neutral)}>
+                    <p className={cn("mt-1.5 text-xl font-bold tracking-tight break-words sm:text-2xl", solid ? "text-primary-foreground" : VALUE_TONES[tone] || VALUE_TONES.neutral)}>
                         {value}
                     </p>
-                    {previous !== undefined && <Delta current={current} previous={previous} goodWhen={goodWhen} />}
-                    {caption && <p className="mt-1 text-xs text-muted-foreground">{caption}</p>}
+                    {previous !== undefined && <Delta current={current} previous={previous} goodWhen={goodWhen} solid={solid} />}
+                    {caption && <p className={cn("mt-1 text-xs", muted)}>{caption}</p>}
                 </>
             )}
         </Comp>

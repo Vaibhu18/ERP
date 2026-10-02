@@ -21,6 +21,7 @@ import storeRoutes from "./routes/store.route.js";
 import scrapCleaningRoutes from "./routes/scrapCleaning.route.js";
 import expenseRoutes from "./routes/expense.route.js";
 import dashboardRoutes from "./routes/dashboard.route.js";
+import cronRoutes from "./routes/cron.route.js";
 
 const app = express();
 
@@ -94,6 +95,7 @@ app.use("/api/v1/store", apiLimiter, storeRoutes);
 app.use("/api/v1/scrap-cleaning", apiLimiter, scrapCleaningRoutes);
 app.use("/api/v1/expense", apiLimiter, expenseRoutes);
 app.use("/api/v1/dashboard", apiLimiter, dashboardRoutes);
+app.use("/api/v1/cron", cronRoutes);
 
 // 404 handler
 app.use((req, res) => {

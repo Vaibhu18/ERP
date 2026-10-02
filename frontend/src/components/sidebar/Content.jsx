@@ -74,7 +74,7 @@ const RailItem = ({ item, groupLabel, pathname, onNavigate }) => {
                             aria-current={active ? "page" : undefined}
                             className={className}
                         >
-                            <Icon className="size-4.5" strokeWidth={1.75} />
+                            <Icon className="size-4.25" strokeWidth={1.75} />
                         </Link>
                     </TooltipTrigger>
                     <TooltipContent side="right" className="text-xs font-medium">
@@ -92,7 +92,7 @@ const RailItem = ({ item, groupLabel, pathname, onNavigate }) => {
                     <TooltipTrigger asChild>
                         <DropdownMenuTrigger asChild>
                             <button type="button" aria-label={item.title} className={className}>
-                                <Icon className="size-4.5" strokeWidth={1.75} />
+                                <Icon className="size-4.25" strokeWidth={1.75} />
                             </button>
                         </DropdownMenuTrigger>
                     </TooltipTrigger>
@@ -120,7 +120,7 @@ const RailItem = ({ item, groupLabel, pathname, onNavigate }) => {
                                 onSelect={() => navigate(child.path)}
                                 aria-current={childActive ? "page" : undefined}
                                 className={cn(
-                                    "h-8.5 cursor-pointer rounded-[7px] px-2.5 text-[13.5px]",
+                                    "h-8.5 cursor-pointer rounded-[7px] px-2.5 text-[12.5px]",
                                     childActive &&
                                         "bg-sidebar-active font-semibold text-sidebar-active-foreground focus:bg-sidebar-active focus:text-sidebar-active-foreground",
                                 )}
@@ -140,8 +140,8 @@ const NavItem = ({ item, pathname, isOpen, onOpenChange, isMobile, onNavigate })
     const Icon = item.icon;
     const children = getVisibleChildren(item);
     const active = isItemActive(pathname, item);
-    const size = isMobile ? "h-11 gap-3.5 rounded-[10px] px-3 text-[15px]" : "h-8.5 gap-3 rounded-lg px-2.5 text-sm";
-    const iconSize = isMobile ? "size-5" : "size-4.5";
+    const size = isMobile ? "h-11 gap-3.5 rounded-[10px] px-3 text-sm" : "h-8.5 gap-3 rounded-lg px-2.5 text-[13px]";
+    const iconSize = isMobile ? "size-4.75" : "size-4.25";
 
     if (!children.length) {
         return (
@@ -174,7 +174,7 @@ const NavItem = ({ item, pathname, isOpen, onOpenChange, isMobile, onNavigate })
                         <span className="flex-1 truncate">{item.title}</span>
                         <ChevronRight
                             className={cn(
-                                "size-4 shrink-0 text-sidebar-muted/70 transition-transform duration-200",
+                                "size-3.75 shrink-0 text-sidebar-muted/70 transition-transform duration-200",
                                 isOpen && "rotate-90",
                             )}
                             strokeWidth={1.75}
@@ -203,7 +203,7 @@ const NavItem = ({ item, pathname, isOpen, onOpenChange, isMobile, onNavigate })
                                         className={cn(
                                             ITEM_BASE,
                                             "font-normal",
-                                            isMobile ? "h-10 rounded-[9px] px-3 text-[15px]" : "h-8 rounded-[7px] px-2.5 text-[13.5px]",
+                                            isMobile ? "h-10 rounded-[9px] px-3 text-sm" : "h-8 rounded-[7px] px-2.5 text-[12.5px]",
                                             childActive && ITEM_ACTIVE,
                                         )}
                                     >

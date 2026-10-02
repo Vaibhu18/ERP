@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
     HiOutlineUser,
     HiOutlinePhone,
+    HiOutlineEnvelope,
     HiOutlineCreditCard,
     HiOutlineArrowLeft,
     HiOutlineCheck,
@@ -76,6 +77,7 @@ const DEFAULT_FORM_VALUES = {
     ownerName: "",
     gstin: "",
     contact: "",
+    email: "",
     address: "",
     receivableAmount: 0,
     payableAmount: 0,
@@ -257,6 +259,7 @@ const CustomerList = ({ customerTypeFilter, onEditCustomer }) => {
                         { header: "GSTIN", key: "gstin" },
                     ]),
                 { header: "Contact Number", key: "contact" },
+                { header: "Email", key: "email" },
                 { header: "Address", key: "address", width: 36 },
                 {
                     header: "Receivable (₹)",
@@ -617,6 +620,7 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                 ownerName: editingCustomer.ownerName || "",
                 gstin: editingCustomer.gstin || "",
                 contact: editingCustomer.contact || "",
+                email: editingCustomer.email || "",
                 address: editingCustomer.address || "",
                 receivableAmount: Number(editingCustomer.receivableAmount) || 0,
                 payableAmount: Number(editingCustomer.payableAmount) || 0,
@@ -661,6 +665,7 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
             const payload = {
                 customerType: values.customerType,
                 contact: values.contact?.trim(),
+                email: values.email?.trim().toLowerCase() || "",
                 address: values.address?.trim(),
                 receivableAmount: Number(values.receivableAmount) || 0,
                 payableAmount: Number(values.payableAmount) || 0,
@@ -703,6 +708,7 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                 ownerName: editingCustomer.ownerName || "",
                 gstin: editingCustomer.gstin || "",
                 contact: editingCustomer.contact || "",
+                email: editingCustomer.email || "",
                 address: editingCustomer.address || "",
                 receivableAmount: Number(editingCustomer.receivableAmount) || 0,
                 payableAmount: Number(editingCustomer.payableAmount) || 0,
@@ -722,6 +728,7 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
     const ownerNameField = register("ownerName");
     const gstinField = register("gstin");
     const contactField = register("contact");
+    const emailField = register("email");
     const addressField = register("address");
     const receivableAmountField = register("receivableAmount", { valueAsNumber: true });
     const payableAmountField = register("payableAmount", { valueAsNumber: true });
@@ -888,6 +895,24 @@ const AddCustomerForm = ({ onCancel, onSuccess, initialCustomerType = "Farmer" }
                                 {errors.contact.message}
                             </FieldError>
                         )}
+                    </div>
+
+                    {/* Email (optional): bills are emailed here */}
+                    <div>
+                        <FormLabel htmlFor="email">Email</FormLabel>
+                        <div className="relative">
+                            <HiOutlineEnvelope className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+                            <Input
+                                id="email"
+                                type="email"
+                                autoComplete="off"
+                                placeholder="Optional, for bill emails"
+                                {...emailField}
+                                onChange={handleFieldChange("email", emailField)}
+                                className={`pl-9.5 ${errors.email ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
+                            />
+                        </div>
+                        {errors.email && <FieldError>{errors.email.message}</FieldError>}
                     </div>
 
                     {/* GSTIN Number (Party Only) */}

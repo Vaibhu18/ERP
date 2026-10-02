@@ -15,6 +15,7 @@ import {
     sendError,
     withPaymentSummaries,
 } from "../services/bill.service.js";
+import { queueBillEmail } from "../services/email.service.js";
 
 /**
  * Purchase bill workflow (bill-wise settlement, see services/ledger.service.js):
@@ -125,6 +126,7 @@ export const addPurchase = async (req, res) => {
         const purchase = await withTransaction((session) =>
             applyPurchase({ purchase: new Purchase(), body: req.body, userId, session })
         );
+        queueBillEmail("PURCHASE", purchase._id);
         return respondWithPurchase(res, 201, "Purchase added successfully.", purchase._id);
     } catch (error) {
         return sendError(res, error, "Add Purchase");
@@ -147,6 +149,7 @@ export const updatePurchase = async (req, res) => {
             await unapplyPurchase({ purchase, userId, session });
             await applyPurchase({ purchase, body: req.body, userId, session });
         });
+        queueBillEmail("PURCHASE", purchaseId, { updated: true });
         return respondWithPurchase(res, 200, "Purchase updated successfully.", purchaseId);
     } catch (error) {
         return sendError(res, error, "Update Purchase");

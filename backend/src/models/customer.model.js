@@ -78,6 +78,18 @@ const customerSchema = new mongoose.Schema(
             ],
         },
 
+        // Optional: bills are emailed here when set
+        email: {
+            type: String,
+            trim: true,
+            lowercase: true,
+            maxlength: [100, "Email cannot exceed 100 characters."],
+            validate: {
+                validator: (value) => !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
+                message: "Please enter a valid email address.",
+            },
+        },
+
         address: {
             type: String,
             required: [true, "Address is required."],

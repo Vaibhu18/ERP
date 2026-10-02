@@ -56,7 +56,7 @@ const CreateMenu = ({ collapsed, onNavigate }) => {
                     collapsed ? "size-10 rounded-[10px]" : isMobile ? "size-11 rounded-[10px]" : "size-9 rounded-lg",
                 )}
             >
-                <Plus className="size-4.5" strokeWidth={2.25} />
+                <Plus className="size-4.25" strokeWidth={2.25} />
             </button>
         </DropdownMenuTrigger>
     );

@@ -83,6 +83,7 @@ export const DashboardProvider = ({ children }) => {
     // "as of now": they load straight away and a period change never refetches them.
     const trendsReady = Boolean(summary.data || summary.error);
     const trends = useSection("trends", (signal) => dashboardService.getTrends(params, signal), rangeKey, trendsReady, refreshToken);
+    const workforce = useSection("workforce", (signal) => dashboardService.getWorkforce(params, signal), rangeKey, trendsReady, refreshToken);
     const ageing = useSection("ageing", (signal) => dashboardService.getAgeing(signal), "now", true, refreshToken);
     const inventory = useSection("inventory", (signal) => dashboardService.getInventory(signal), "now", true, refreshToken);
     const activity = useSection("activity", (signal) => dashboardService.getActivity(signal), "now", true, refreshToken);
@@ -94,7 +95,7 @@ export const DashboardProvider = ({ children }) => {
     );
     const refresh = useCallback(() => setRefreshToken((token) => token + 1), []);
 
-    const sections = { summary, alerts, trends, ageing, inventory, activity };
+    const sections = { summary, alerts, trends, workforce, ageing, inventory, activity };
     const isLoading = Object.values(sections).some((section) => section.loading);
 
     const value = {

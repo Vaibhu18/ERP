@@ -35,13 +35,13 @@ export const ErrorState = ({ message, onRetry }) => (
 );
 
 const DataTable = ({ caption, columns, rows }) => (
-    <div className="max-h-72 overflow-auto">
+    <div className="max-h-72 overflow-auto rounded-md border border-border">
         <table className="w-full text-[13px]">
             <caption className="sr-only">{caption}</caption>
             <thead>
-                <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                <tr className="bg-primary text-left text-xs text-primary-foreground">
                     {columns.map((column, index) => (
-                        <th key={column} scope="col" className={cn("py-1.5 font-medium", index > 0 && "text-right")}>
+                        <th key={column} scope="col" className={cn("px-2.5 py-2 font-semibold first:rounded-tl-md last:rounded-tr-md", index > 0 && "text-right")}>
                             {column}
                         </th>
                     ))}
@@ -49,9 +49,9 @@ const DataTable = ({ caption, columns, rows }) => (
             </thead>
             <tbody>
                 {rows.map((row, rowIndex) => (
-                    <tr key={rowIndex} className="border-b border-border/60 last:border-0">
+                    <tr key={rowIndex} className="border-t border-border even:bg-muted">
                         {row.map((cell, index) => (
-                            <td key={index} className={cn("py-1.5 tabular-nums", index > 0 && "text-right")}>
+                            <td key={index} className={cn("px-2.5 py-2 tabular-nums", index > 0 && "text-right")}>
                                 {cell}
                             </td>
                         ))}
@@ -103,14 +103,14 @@ const DashCard = ({
         <section
             aria-labelledby={headingId}
             aria-busy={isRefreshing || isFirstLoad}
-            className={cn("flex min-w-0 flex-col rounded-lg border border-border bg-card shadow-2xs", className)}
+            className={cn("flex min-w-0 flex-col rounded-md border border-border bg-card", className)}
         >
             <header className="flex items-start justify-between gap-3 px-4 pt-4">
                 <div className="min-w-0">
-                    <h2 id={headingId} className="text-sm font-semibold text-foreground">
+                    <h2 id={headingId} className="text-[11px] font-bold tracking-[0.08em] text-primary uppercase">
                         {title}
                     </h2>
-                    {subtitle && <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>}
+                    {subtitle && <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                     {actions}

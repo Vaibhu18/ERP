@@ -215,3 +215,43 @@
     transform: translateX(250%);
   }
 }
+
+/*
+ * Dashboard theme: the look of the printed bills (Axentra purple, Noto Sans, hairline borders).
+ * Scoped to the dashboard page so the rest of the app keeps its own accent. Tokens mirror
+ * lib/pdf/theme.js; Tailwind utilities (bg-primary, text-muted-foreground, ...) resolve to these here.
+ */
+.dash-theme {
+  font-family: 'Noto Sans', 'Inter Variable', sans-serif;
+  --primary: #534685;
+  --primary-foreground: #ffffff;
+  --ring: #534685;
+  --accent: #efedf6;
+  --accent-foreground: #0f172a;
+  --foreground: #0f172a;
+  --muted: #f8fafc;
+  --muted-foreground: #64748b;
+  --border: #e2e8f0;
+  --viz-1: #534685;
+  --viz-3: #a99ce0;
+  --positive: #15803d;
+  --negative: #b91c1c;
+  --warning: #b45309;
+}
+
+.dark .dash-theme {
+  --primary: #8f80d4;
+  --primary-foreground: #14102a;
+  --ring: #a99ce0;
+  --accent: #2b2740;
+  --accent-foreground: #fafaf9;
+  --foreground: #fafaf9;
+  --muted: #26242f;
+  --muted-foreground: #a8a3b8;
+  --border: #35323f;
+  --viz-1: #a99ce0;
+  --viz-3: #5f539b;
+  --positive: #3fbf5a;
+  --negative: #f4857d;
+  --warning: #f2b13a;
+}

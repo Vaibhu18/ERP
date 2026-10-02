@@ -7,8 +7,8 @@ const plural = (count, singular, pluralWord = `${singular}s`) => `${count} ${cou
 const signed = (value) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatINRWhole(Math.abs(value))}`;
 
 const SectionHeading = ({ title, note }) => (
-    <div className="mb-2 flex flex-wrap items-baseline gap-x-2">
-        <h2 className="text-[13px] font-semibold text-foreground">{title}</h2>
+    <div className="mb-2.5 flex flex-wrap items-baseline gap-x-2">
+        <h2 className="text-[11px] font-bold tracking-[0.08em] text-primary uppercase">{title}</h2>
         {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </div>
 );
@@ -33,11 +33,11 @@ export const PositionKpis = () => {
                 <KpiCard
                     label="Cash balance"
                     value={data ? formatINRWhole(data.cash.bookBalance) : "—"}
-                    tone={data && data.cash.bookBalance < 0 ? "negative" : "neutral"}
+                    solid
                     caption={
                         differs ? (
                             <span className="inline-flex items-start gap-1">
-                                <CircleAlert className="mt-px size-3.5 shrink-0 text-warning" aria-hidden="true" />
+                                <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                                 <span>Differs from the cash book by {formatINRWhole(Math.abs(reconciliation.balanceDifference))}</span>
                             </span>
                         ) : (

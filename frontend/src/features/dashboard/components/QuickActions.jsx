@@ -14,15 +14,15 @@ const ACTIONS = [
 
 const QuickActions = () => (
     <nav aria-label="Quick actions">
-        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4 2xl:grid-cols-7">
             {ACTIONS.map(({ title, path, icon: Icon }) => (
                 <li key={path}>
                     <Link
                         to={path}
-                        className="flex h-full items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-[13px] font-medium text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring/60"
+                        className="flex h-full items-center gap-2 rounded-md border border-border bg-card px-3 py-2.5 text-[13px] font-semibold text-foreground outline-hidden transition-colors hover:border-primary/40 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
                     >
                         <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                        {title}
+                        <span className="min-w-0 leading-tight">{title}</span>
                     </Link>
                 </li>
             ))}

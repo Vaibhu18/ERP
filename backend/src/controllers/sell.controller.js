@@ -18,6 +18,7 @@ import {
     sendError,
     withPaymentSummaries,
 } from "../services/bill.service.js";
+import { queueBillEmail } from "../services/email.service.js";
 
 /**
  * Sale bill workflow (bill-wise settlement, see services/ledger.service.js):
@@ -140,6 +141,7 @@ export const addSell = async (req, res) => {
     const userId = req.user?._id || req.userId;
     try {
         const sell = await withTransaction((session) => applySale({ sell: new Sell(), body: req.body, userId, session }));
+        queueBillEmail("SALE", sell._id);
         return respondWithSell(res, 201, "Sale bill created successfully.", sell._id);
     } catch (error) {
         return sendError(res, error, "Add Sell");
@@ -162,6 +164,7 @@ export const updateSell = async (req, res) => {
             await unapplySale({ sell, userId, session });
             await applySale({ sell, body: req.body, userId, session });
         });
+        queueBillEmail("SALE", sellId, { updated: true });
         return respondWithSell(res, 200, "Sale bill updated successfully.", sellId);
     } catch (error) {
         return sendError(res, error, "Update Sell");

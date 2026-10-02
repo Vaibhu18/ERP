@@ -1,6 +1,9 @@
 {
   "version": 2,
   "regions": ["bom1"],
+  "crons": [
+    { "path": "/api/v1/cron/daily-summary", "schedule": "30 12 * * *" }
+  ],
   "rewrites": [
     {
       "source": "/(.*)",

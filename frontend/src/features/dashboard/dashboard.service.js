@@ -9,6 +9,7 @@ const get = (path, params, signal) =>
 export const dashboardService = {
     getSummary: (range, signal) => get("summary", range, signal),
     getTrends: (range, signal) => get("trends", range, signal),
+    getWorkforce: (range, signal) => get("workforce", range, signal),
     // Ageing, inventory, alerts and activity are "as of now" and ignore the range
     getAgeing: (signal) => get("ageing", undefined, signal),
     getInventory: (signal) => get("inventory", undefined, signal),

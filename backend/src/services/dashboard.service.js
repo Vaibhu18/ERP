@@ -657,6 +657,245 @@ export const getAlerts = async () => {
     return { alerts };
 };
 
+const PAYROLL_TREND_MONTHS = 6;
+const WORKFORCE_LIST_LIMIT = 5;
+
+/** The last `count` months (YYYY-MM) ending with the current month in India, oldest first. */
+const lastMonths = (count) => {
+    const [year, month] = istMonthString().split("-").map(Number);
+    return Array.from({ length: count }, (_, i) => {
+        const date = new Date(Date.UTC(year, month - 1 - (count - 1 - i), 1));
+        return date.toISOString().slice(0, 7);
+    });
+};
+
+/** Payable days and salary that attendance counts earn at a day rate (full day = 1, half day = 0.5). */
+const earned = (counts = { full: 0, half: 0 }, perDay = 0) => {
+    const days = counts.full + counts.half * 0.5;
+    return { days, gross: round2(days * (Number(perDay) || 0)) };
+};
+
+const percent = (full, half, expected) => (expected > 0 ? Math.round(((full + half * 0.5) / expected) * 1000) / 10 : null);
+
+/**
+ * Staff, attendance and salary in one read.
+ *
+ * Rules the numbers follow (same as the Attendance and Payroll pages):
+ *  - Attendance is kept for workers. "Absent" and "Unmark" are the same thing: no attendance record.
+ *  - A day counts towards attendance only if it is not a Sunday and at least one record exists for it
+ *    (today always counts), so holidays and days nobody entered are not shown as everyone absent.
+ *  - Each day's roster is the active workers who existed on that day or have a record for it.
+ *  - Salary is per day (full day 1, half day 0.5) at the employee's day rate, less the standing advance.
+ *    Cleaners are paid as a team from Scrap Cleaning, not through payroll.
+ */
+export const getWorkforce = async (range) => {
+    const today = istTodayString();
+    const todayDate = toDay(today);
+    const currentMonth = istMonthString();
+    const previousMonth = previousMonthString();
+    const trendMonths = lastMonths(PAYROLL_TREND_MONTHS);
+    const granularity = range.days <= 31 ? "day" : range.days <= 120 ? "week" : "month";
+    const day = { $dateToString: { format: "%Y-%m-%d", date: "$date", timezone: "UTC" } };
+
+    const employees = await Employee.find({ isDelete: false })
+        .select("name employeeCode employeeType perDay advancedAmount isActive createdAt")
+        .lean();
+    const active = employees.filter((e) => e.isActive);
+    const workers = active.filter((e) => e.employeeType === "Worker");
+    const workerIds = workers.map((w) => w._id);
+    const payable = active.filter((e) => e.employeeType !== "Cleaner");
+
+    const [rangeRows, todayRows, monthRows, payments, paidPrevious, paidCurrent] = await Promise.all([
+        Attendance.aggregate([
+            { $match: { isDelete: false, empId: { $in: workerIds }, date: { $gte: range.start, $lte: range.end } } },
+            { $group: { _id: { day, empId: "$empId", status: "$status" } } },
+        ]),
+        Attendance.find({ isDelete: false, empId: { $in: workerIds }, date: todayDate }).select("empId status").lean(),
+        Attendance.aggregate([
+            {
+                $match: {
+                    isDelete: false,
+                    date: { $gte: monthRange(previousMonth).$gte, $lte: monthRange(currentMonth).$lte },
+                },
+            },
+            {
+                $group: {
+                    _id: {
+                        empId: "$empId",
+                        month: { $dateToString: { format: "%Y-%m", date: "$date", timezone: "UTC" } },
+                        status: "$status",
+                    },
+                    count: { $sum: 1 },
+                },
+            },
+        ]),
+        Payment.aggregate([
+            { $match: { paymentMonth: { $in: trendMonths } } },
+            {
+                $group: {
+                    _id: "$paymentMonth",
+                    gross: { $sum: "$grossSalary" },
+                    net: { $sum: "$netPayableAmount" },
+                    advance: { $sum: "$advancedAmount" },
+                    employees: { $sum: 1 },
+                },
+            },
+        ]),
+        Payment.distinct("empId", { paymentMonth: previousMonth }),
+        Payment.distinct("empId", { paymentMonth: currentMonth }),
+    ]);
+
+    // Attendance counts per day
+    const perDay = new Map();
+    for (const row of rangeRows) {
+        const entry = perDay.get(row._id.day) || { full: 0, half: 0, ids: new Set() };
+        if (row._id.status === "Full Day") entry.full += 1;
+        else if (row._id.status === "Half Day") entry.half += 1;
+        entry.ids.add(String(row._id.empId));
+        perDay.set(row._id.day, entry);
+    }
+
+    // Buckets (day / week / month) over the range; only working days add to them
+    const buckets = new Map();
+    const series = [];
+    for (let i = 0; i < range.days; i += 1) {
+        const key = bucketKey(granularity, addDays(range.startDate, i));
+        if (!buckets.has(key)) {
+            const bucket = { key, fullDay: 0, halfDay: 0, absent: 0, workingDays: 0, expected: 0 };
+            buckets.set(key, bucket);
+            series.push(bucket);
+        }
+    }
+    let workingDays = 0;
+    for (let i = 0; i < range.days; i += 1) {
+        const date = addDays(range.startDate, i);
+        if (date > today) break;
+        const counts = perDay.get(date);
+        const isSunday = toDay(date).getUTCDay() === 0;
+        if (isSunday || (!counts && date !== today)) continue;
+
+        const dayEnd = toDayEnd(date).getTime();
+        // Workers who existed that day, plus anyone with a record that day (entries can be back-dated)
+        const roster = workers.filter((w) => new Date(w.createdAt).getTime() <= dayEnd || counts?.ids.has(String(w._id))).length;
+        const full = counts?.full || 0;
+        const half = counts?.half || 0;
+        const bucket = buckets.get(bucketKey(granularity, date));
+        bucket.fullDay += full;
+        bucket.halfDay += half;
+        bucket.absent += Math.max(0, roster - full - half);
+        bucket.expected += roster;
+        bucket.workingDays += 1;
+        workingDays += 1;
+    }
+    const totals = series.reduce(
+        (sum, b) => ({ full: sum.full + b.fullDay, half: sum.half + b.halfDay, absent: sum.absent + b.absent, expected: sum.expected + b.expected }),
+        { full: 0, half: 0, absent: 0, expected: 0 }
+    );
+    for (const b of series) b.rate = percent(b.fullDay, b.halfDay, b.expected);
+
+    // Today
+    const marked = new Set(todayRows.map((r) => String(r.empId)));
+    const todayFull = todayRows.filter((r) => r.status === "Full Day").length;
+    const todayHalf = todayRows.filter((r) => r.status === "Half Day").length;
+    const notMarked = workers.filter((w) => !marked.has(String(w._id)));
+
+    // Earned days per employee for last and this month
+    const attendanceBy = new Map();
+    for (const row of monthRows) {
+        const id = String(row._id.empId);
+        const entry = attendanceBy.get(id) || {};
+        entry[row._id.month] ||= { full: 0, half: 0 };
+        if (row._id.status === "Full Day") entry[row._id.month].full += row.count;
+        else if (row._id.status === "Half Day") entry[row._id.month].half += row.count;
+        attendanceBy.set(id, entry);
+    }
+    const paidPreviousSet = new Set(paidPrevious.map(String));
+    const paidCurrentSet = new Set(paidCurrent.map(String));
+
+    const pendingList = [];
+    for (const emp of payable) {
+        const id = String(emp._id);
+        const counts = attendanceBy.get(id)?.[previousMonth];
+        if (!counts || paidPreviousSet.has(id)) continue;
+        const { days, gross } = earned(counts, emp.perDay);
+        const net = round2(Math.max(0, gross - Math.min(Number(emp.advancedAmount) || 0, gross)));
+        pendingList.push({ id, name: emp.name, code: emp.employeeCode, days, gross, net });
+    }
+    pendingList.sort((a, b) => b.net - a.net);
+
+    let accruedAmount = 0;
+    let accruedEmployees = 0;
+    for (const emp of payable) {
+        const id = String(emp._id);
+        const counts = attendanceBy.get(id)?.[currentMonth];
+        if (!counts || paidCurrentSet.has(id)) continue;
+        const { gross } = earned(counts, emp.perDay);
+        if (gross > 0) {
+            accruedAmount += gross;
+            accruedEmployees += 1;
+        }
+    }
+
+    const withAdvance = employees.filter((e) => (Number(e.advancedAmount) || 0) > 0).sort((a, b) => b.advancedAmount - a.advancedAmount);
+    const paymentBy = new Map(payments.map((p) => [p._id, p]));
+
+    return {
+        asOf: today,
+        headcount: {
+            active: active.length,
+            workers: workers.length,
+            cleaners: active.length - payable.length,
+            inactive: employees.length - active.length,
+        },
+        today: {
+            date: today,
+            isWeeklyOff: todayDate.getUTCDay() === 0,
+            roster: workers.length,
+            fullDay: todayFull,
+            halfDay: todayHalf,
+            notMarked: notMarked.length,
+            rate: percent(todayFull, todayHalf, workers.length),
+            notMarkedList: notMarked.slice(0, WORKFORCE_LIST_LIMIT).map((w) => ({ id: String(w._id), name: w.name, code: w.employeeCode })),
+        },
+        attendance: {
+            granularity,
+            workingDays,
+            fullDay: totals.full,
+            halfDay: totals.half,
+            absent: totals.absent,
+            rate: percent(totals.full, totals.half, totals.expected),
+            series,
+        },
+        payroll: {
+            trend: trendMonths.map((month) => {
+                const row = paymentBy.get(month);
+                return {
+                    month,
+                    gross: round2(row?.gross || 0),
+                    net: round2(row?.net || 0),
+                    advanceRecovered: round2(row?.advance || 0),
+                    employees: row?.employees || 0,
+                };
+            }),
+            pending: {
+                month: previousMonth,
+                label: monthLabel(previousMonth),
+                employees: pendingList.length,
+                amount: round2(pendingList.reduce((sum, e) => sum + e.net, 0)),
+                top: pendingList.slice(0, WORKFORCE_LIST_LIMIT),
+            },
+            accrued: { month: currentMonth, label: monthLabel(currentMonth), employees: accruedEmployees, amount: round2(accruedAmount) },
+            advances: {
+                employees: withAdvance.length,
+                amount: round2(withAdvance.reduce((sum, e) => sum + e.advancedAmount, 0)),
+                top: withAdvance
+                    .slice(0, WORKFORCE_LIST_LIMIT)
+                    .map((e) => ({ id: String(e._id), name: e.name, code: e.employeeCode, amount: round2(e.advancedAmount) })),
+            },
+        },
+    };
+};
+
 /** Latest records created across sales, purchases, receipts / payments and expenses. */
 export const getActivity = async (limit = 10) => {
     const latest = (query) => query.sort({ createdAt: -1 }).limit(limit).lean();

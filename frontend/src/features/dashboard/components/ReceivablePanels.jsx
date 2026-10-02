@@ -41,7 +41,7 @@ export const AgeingCard = ({ className }) => {
                         onClick={() => setSide(key)}
                         className={cn(
                             "cursor-pointer rounded-sm px-2.5 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring/60",
-                            side === key ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+                            side === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                         )}
                     >
                         {item.label}

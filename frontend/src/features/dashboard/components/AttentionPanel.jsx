@@ -20,7 +20,7 @@ const AlertItem = ({ alert }) => {
             <Link
                 to={alert.href}
                 className={cn(
-                    "group flex items-start gap-3 rounded-lg border bg-background p-3 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring/60",
+                    "group flex items-start gap-3 rounded-md border bg-muted p-3 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring/60",
                     severity.ring,
                 )}
             >

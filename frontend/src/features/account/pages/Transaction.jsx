@@ -58,6 +58,7 @@ import { useAuth } from "@/features/auth/authContext";
 import { exportToExcel, describeDateRange } from "@/utils/excelExport";
 import { errorFormatter } from "@/utils/errorFormatter";
 import { lockMessage } from "@/utils/partyLedger";
+import { transactionCounterparty } from "@/utils/transactionParty";
 import { getLast30DaysRange, formatDateToISO } from "@/utils/dateUtils";
 import { PAYMENT_MODES, TRANSACTION_TYPES } from "@/validations/constants";
 
@@ -477,11 +478,9 @@ export const Transaction = ({ defaultTab = "details" }) => {
                     ? cust.customerType === "Farmer"
                         ? cust.farmerName
                         : `${cust.companyName || ""}${cust.ownerName ? ` (${cust.ownerName})` : ""}`
-                    : tx.expenseId?.category
-                      ? `Expense: ${tx.expenseId.category}${tx.expenseId.paidTo ? ` (${tx.expenseId.paidTo})` : ""}`
-                      : tx.cleaningTeamId?.name
-                      ? `${tx.cleaningTeamId.name} (Cleaning team)`
-                      : tx.empId?.name || "Unknown";
+                    : transactionCounterparty(tx)
+                      ? `${transactionCounterparty(tx).name} (${transactionCounterparty(tx).sub})`
+                      : "Unknown";
                 const amount = Number(tx.totalAmount || 0);
 
                 return {
@@ -644,19 +643,17 @@ export const Transaction = ({ defaultTab = "details" }) => {
                 cellRenderer: (params) => {
                     const cust = params.data?.custId;
                     if (!cust) {
-                        // Payroll and cleaning-team cash lines have no customer
-                        const team = params.data?.cleaningTeamId;
-                        const emp = params.data?.empId;
-                        const expense = params.data?.expenseId;
-                        if (!team && !emp && !expense) return <span className="text-muted-foreground text-xs italic">Unknown</span>;
+                        // Payroll, advances, expenses and cleaning-team cash lines have no customer
+                        const other = transactionCounterparty(params.data);
+                        if (!other) return <span className="text-muted-foreground text-xs italic">Unknown</span>;
                         return (
                             <div className="flex justify-start items-center h-full gap-2">
                                 <div className="size-7 rounded-lg flex items-center justify-center shrink-0 text-amber-600 dark:text-amber-400">
                                     <HiOutlineUser className="size-3.5" />
                                 </div>
                                 <div className="min-w-0 flex flex-col justify-center h-full mt-2">
-                                    <div className="font-semibold text-foreground text-xs truncate -mb-2.5">{team ? team.name : expense ? expense.category : emp.name}</div>
-                                    <div className="text-[11px] text-muted-foreground truncate">{team ? "Cleaning team" : expense ? ["Expense", expense.expenseNo, expense.paidTo].filter(Boolean).join(" • ") : "Employee salary"}</div>
+                                    <div className="font-semibold text-foreground text-xs truncate -mb-2.5">{other.name}</div>
+                                    <div className="text-[11px] text-muted-foreground truncate">{other.sub}</div>
                                 </div>
                             </div>
                         );

@@ -18,6 +18,7 @@ import {
     shortDocNo,
 } from "../services/ledger.service.js";
 import { EDIT_WINDOW_MS, assertCanModify, sendError } from "../services/bill.service.js";
+import { queueVoucherEmail, queueVoucherEmailFrom, snapshotVoucher } from "../services/email.service.js";
 
 /**
  * Receipts and payments against a party (bill-wise settlement, see services/ledger.service.js):
@@ -59,6 +60,9 @@ const findOwningBill = async (txn, session) => {
 };
 
 const assertManual = async (txn, session) => {
+    if (txn.source?.docType === "ADVANCE") {
+        throw new HttpError(409, "MANAGED_ELSEWHERE", "Employee advances are managed from Employees > Advances.");
+    }
     if (txn.empId && !txn.custId) {
         throw new HttpError(409, "MANAGED_ELSEWHERE", "Salary payments are managed from Payroll.");
     }
@@ -206,6 +210,7 @@ export const addTransaction = async (req, res) => {
     const userId = req.user?._id || req.userId;
     try {
         const txn = await withTransaction((session) => applyTransaction({ txn: new Transaction(), body: req.body, userId, session }));
+        queueVoucherEmail("PARTY", txn._id);
         const transaction = await Transaction.findById(txn._id).populate(POPULATE).lean();
         const [withAllocation] = await withAllocationSummaries([transaction]);
         return successResponse(res, 201, "Transaction added successfully.", { transaction: withAllocation });
@@ -231,6 +236,7 @@ export const updateTransaction = async (req, res) => {
             await unapplyTransaction({ txn, userId, session });
             await applyTransaction({ txn, body: req.body, userId, session });
         });
+        queueVoucherEmail("PARTY", transactionId, { action: "updated" });
         const transaction = await Transaction.findById(transactionId).populate(POPULATE).lean();
         const [withAllocation] = await withAllocationSummaries([transaction]);
         return successResponse(res, 200, "Transaction updated successfully.", { transaction: withAllocation });
@@ -247,6 +253,8 @@ export const deleteTransaction = async (req, res) => {
     }
 
     try {
+        // The record is gone once deleted, so capture what the email needs first
+        const snapshot = await snapshotVoucher("PARTY", transactionId);
         await withTransaction(async (session) => {
             const txn = await Transaction.findById(transactionId).session(session);
             if (!txn) throw new HttpError(404, "TRANSACTION_NOT_FOUND", "Transaction not found.");
@@ -256,6 +264,7 @@ export const deleteTransaction = async (req, res) => {
             await unapplyTransaction({ txn, userId, session });
             await Transaction.deleteOne({ _id: txn._id }).session(session);
         });
+        queueVoucherEmailFrom(snapshot, { action: "deleted" });
         return successResponse(res, 200, "Transaction deleted successfully and ledger changes reverted.");
     } catch (error) {
         return sendError(res, error, "Delete Transaction");

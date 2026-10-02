@@ -210,7 +210,7 @@ export const Badge = ({ label, tone = "neutral" }) => {
 };
 
 /**
- * Company letterhead on the left (logo, brand, registered name, address, contacts, GSTIN from .env),
+ * Company letterhead on the left (logo, brand, registered name, address, contacts),
  * document title, meta rows and status badge on the right.
  */
 export const Letterhead = ({ title, meta = [], status }) => {
@@ -227,7 +227,6 @@ export const Letterhead = ({ title, meta = [], status }) => {
                         )}
                         {BRAND.address ? <Text style={s.brandLine}>{BRAND.address}</Text> : null}
                         {contact ? <Text style={s.brandLine}>{contact}</Text> : null}
-                        {BRAND.gstin ? <Text style={s.brandLine}>GSTIN: {BRAND.gstin}</Text> : null}
                     </View>
                 </View>
                 <View style={s.docBlock}>

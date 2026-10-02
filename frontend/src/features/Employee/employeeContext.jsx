@@ -89,6 +89,19 @@ export const EmployeeProvider = ({ children }) => {
         }
     }, []);
 
+    // Gives or receives an advance; the response carries the employee's new total, which is the only thing that changes in the list
+    const changeAdvance = useCallback(async (request, id, data) => {
+        const response = await request(id, data);
+        const updated = response?.data?.data?.employee;
+        if (updated) {
+            setEmployees((prev) => prev.map((emp) => ((emp._id || emp.id) === id ? { ...emp, advancedAmount: updated.advancedAmount } : emp)));
+        }
+        return updated;
+    }, []);
+
+    const giveAdvance = useCallback((id, data) => changeAdvance(employeeService.giveAdvance, id, data), [changeAdvance]);
+    const receiveAdvance = useCallback((id, data) => changeAdvance(employeeService.receiveAdvance, id, data), [changeAdvance]);
+
     const value = useMemo(
         () => ({
             employees,
@@ -101,6 +114,8 @@ export const EmployeeProvider = ({ children }) => {
             updateEmployee,
             deleteEmployee,
             toggleStatus,
+            giveAdvance,
+            receiveAdvance,
         }),
         [
             employees,
@@ -112,6 +127,8 @@ export const EmployeeProvider = ({ children }) => {
             updateEmployee,
             deleteEmployee,
             toggleStatus,
+            giveAdvance,
+            receiveAdvance,
         ]
     );
 

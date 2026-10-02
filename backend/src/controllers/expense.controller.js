@@ -7,6 +7,7 @@ import { HttpError, withTransaction } from "../utils/transaction.js";
 import { adjustCash, round2 } from "../services/ledger.service.js";
 import { assertCanModify, sendError } from "../services/bill.service.js";
 import { nextDocumentNumber } from "../services/documentNumber.service.js";
+import { queueVoucherEmail, queueVoucherEmailFrom, snapshotVoucher } from "../services/email.service.js";
 
 /**
  * Business expenses. Every expense is paid in full when recorded:
@@ -123,6 +124,7 @@ export const addExpense = async (req, res) => {
         const expense = await withTransaction((session) =>
             applyExpense({ expense: new Expense({ createdBy: userId }), body: req.body, userId, session })
         );
+        queueVoucherEmail("EXPENSE", expense._id);
         return successResponse(res, 201, "Expense recorded successfully.", {
             expense: await populateExpense(Expense.findById(expense._id)).lean(),
         });
@@ -144,6 +146,7 @@ export const updateExpense = async (req, res) => {
             assertCanModify(expense, userId, "expense", "update");
             await applyExpense({ expense, body: req.body, userId, session });
         });
+        queueVoucherEmail("EXPENSE", expenseId, { action: "updated" });
         return successResponse(res, 200, "Expense updated successfully.", {
             expense: await populateExpense(Expense.findById(expenseId)).lean(),
         });
@@ -159,6 +162,8 @@ export const deleteExpense = async (req, res) => {
         return errorResponse(res, 400, "INVALID_ID", "Invalid expense ID provided.");
     }
     try {
+        // The record is gone once deleted, so capture what the email needs first
+        const snapshot = await snapshotVoucher("EXPENSE", expenseId);
         await withTransaction(async (session) => {
             const expense = await Expense.findById(expenseId).session(session);
             if (!expense) throw new HttpError(404, "EXPENSE_NOT_FOUND", "Expense not found.");
@@ -170,6 +175,7 @@ export const deleteExpense = async (req, res) => {
             await adjustCash(expense.totalAmount, userId, session);
             await Expense.deleteOne({ _id: expense._id }).session(session);
         });
+        queueVoucherEmailFrom(snapshot, { action: "deleted" });
         return successResponse(res, 200, "Expense deleted and amount returned to the account.");
     } catch (error) {
         return sendError(res, error, "Delete Expense");

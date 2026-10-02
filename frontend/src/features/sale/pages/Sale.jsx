@@ -1465,6 +1465,7 @@ export const Sale = ({ defaultTab = "invoices" }) => {
             {/* View & Print Invoice Modal */}
             <Dialog open={Boolean(viewingInvoice)} onOpenChange={(open) => !open && setViewingInvoice(null)}>
                 <DialogContent
+                    showCloseButton={false}
                     style={{ maxWidth: "940px", width: "95vw" }}
                     className="!max-w-[940px] sm:!max-w-[940px] p-0 border-0 bg-transparent shadow-none px-2 sm:px-0"
                 >

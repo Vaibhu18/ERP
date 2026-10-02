@@ -68,7 +68,6 @@ const Letterhead = ({ title, meta, status }) => {
                         )}
                         {BRAND.address && <div style={brandLine}>{BRAND.address}</div>}
                         {contact && <div style={brandLine}>{contact}</div>}
-                        {BRAND.gstin && <div style={brandLine}>GSTIN: {BRAND.gstin}</div>}
                     </div>
                 </div>
                 <div style={{ width: pt(200), display: "flex", flexDirection: "column", alignItems: "flex-end" }}>

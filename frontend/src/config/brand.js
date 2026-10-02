@@ -5,7 +5,6 @@
  *   VITE_API_CLIENT_ADDRESS  e.g. Mahila Society, Baramati, Maharashtra 413133
  *   VITE_API_CLIENT_PHONE    Contact number on invoices and slips (optional)
  *   VITE_API_CLIENT_EMAIL    Contact email on invoices and slips (optional)
- *   VITE_API_CLIENT_GSTIN    Company GSTIN on documents (optional)
  *   VITE_API_POWERED_BY      e.g. VCODE.DEV
  * Optional values left empty are simply not printed.
  */
@@ -17,6 +16,5 @@ export const BRAND = {
     address: env("VITE_API_CLIENT_ADDRESS"),
     phone: env("VITE_API_CLIENT_PHONE"),
     email: env("VITE_API_CLIENT_EMAIL"),
-    gstin: env("VITE_API_CLIENT_GSTIN"),
     poweredBy: env("VITE_API_POWERED_BY") || "VCODE.DEV",
 };

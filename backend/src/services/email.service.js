@@ -13,9 +13,12 @@ import { logoAttachments } from "./emailTemplates/emailShell.js";
 import { formatDateIN, formatINR } from "./emailTemplates/emailTokens.js";
 import { buildPurchaseBillEmail, supplierName } from "./emailTemplates/purchaseBillTemplate.js";
 import { buildSaleBillEmail, customerName } from "./emailTemplates/saleBillTemplate.js";
+import { buildVoucherEmail } from "./emailTemplates/voucherTemplate.js";
+import { loadVoucher } from "./voucher.service.js";
 
 /**
- * Email notifications: bill emails (sale / purchase) and the daily summary.
+ * Email notifications: bill emails (sale / purchase), vouchers for every other money movement
+ * (receipts, payments, salary, advances, expenses, cleaning payments) and the daily summary.
  * Nothing here throws - a failed email is logged and reported in the returned `{ success, reason }`,
  * so it can never affect the bill that triggered it.
  */
@@ -134,6 +137,50 @@ export const sendBillEmail = async (kind, billId, { updated = false } = {}) => {
 export const queueBillEmail = (kind, billId, options) => {
     if (!emailConfigured()) return;
     runInBackground(() => sendBillEmail(kind, billId, options), `Email ${kind} ${billId}`);
+};
+
+const tidyText = (text) => text.replace(/\s+/g, " ").trim();
+const ACTION_PREFIX = { recorded: "", updated: "Updated ", deleted: "Deleted " };
+
+/** Emails the owner(s) one voucher (see voucher.service.js). action: "recorded" | "updated" | "deleted". */
+export const sendVoucherEmail = async (voucher, action = "recorded") => {
+    if (!voucher) return { success: false, reason: "NOT_FOUND" };
+    if (ENV.OWNER_NOTIFICATION_EMAILS.length === 0) return { success: false, reason: "NO_RECIPIENTS" };
+    return sendEmail({
+        to: ENV.OWNER_NOTIFICATION_EMAILS,
+        subject: tidyText(`${ACTION_PREFIX[action] ?? ""}${voucher.subject}`),
+        html: buildVoucherEmail(voucher, { action }),
+    });
+};
+
+/**
+ * Fire-and-forget voucher email for a saved record: call after its transaction has committed.
+ * kind: "PARTY" (receipt / payment) | "SALARY" | "ADVANCE" | "EXPENSE" | "CLEANING". Reads the record back so the
+ * figures are the posted ones. Never throws and never delays the response.
+ */
+export const queueVoucherEmail = (kind, id, { action = "recorded" } = {}) => {
+    if (!emailConfigured()) return;
+    runInBackground(async () => sendVoucherEmail(await loadVoucher(kind, id), action), `Email ${kind} ${id}`);
+};
+
+/**
+ * Captures a voucher BEFORE its record is deleted (the data is gone afterwards). Await it, then pass the
+ * result to queueVoucherEmailFrom once the delete has committed. Resolves to null when email is off or the read fails.
+ */
+export const snapshotVoucher = async (kind, id) => {
+    if (!emailConfigured()) return null;
+    try {
+        return await loadVoucher(kind, id, { deleted: true });
+    } catch (error) {
+        console.error(`[Email] Could not capture ${kind} ${id} before delete:`, error.message);
+        return null;
+    }
+};
+
+/** Fire-and-forget email for an already-built voucher (a snapshot, or an advance). */
+export const queueVoucherEmailFrom = (voucher, { action = "recorded" } = {}) => {
+    if (!voucher || !emailConfigured()) return;
+    runInBackground(() => sendVoucherEmail(voucher, action), `Email voucher ${voucher.number}`);
 };
 
 /** Builds and sends the daily summary for `isoDate` (default: today in India). */

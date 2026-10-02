@@ -72,6 +72,7 @@ export const lockMessage = (lock, noun = "bill") => {
         if (lock.source === "PAYROLL") return "Managed from Payroll.";
         if (lock.source === "CLEANING") return "Cleaning team payment. Edit it from Scrap Cleaning.";
         if (lock.source === "EXPENSE") return "Expense payment. Edit it from Expenses.";
+        if (lock.source === "ADVANCE") return "Employee advance. Manage it from Employees > Advances.";
         return "Created by a bill. Edit that bill instead.";
     }
     return "Locked";

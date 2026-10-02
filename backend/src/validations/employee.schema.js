@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { addressSchema, decimalNumberSchema, enumSchema, nameSchema, numberSchema, sanitize } from "./common.validation.js";
-import { EMPLOYEE_TYPES, GENDERS, LANGUAGES, QUALIFICATIONS } from "./constants.js";
+import { addressSchema, decimalNumberSchema, enumSchema, nameSchema, numberSchema, pastOrTodayDateSchema, sanitize } from "./common.validation.js";
+import { EMPLOYEE_TYPES, GENDERS, LANGUAGES, PAYMENT_MODES, QUALIFICATIONS } from "./constants.js";
 
 const commonFields = {
     name: nameSchema("Employee name"),
@@ -40,3 +40,11 @@ export const employeeRegisterSchema = z
     .pipe(employeeUnionSchema);
 
 export const updateEmployeeSchema = employeeRegisterSchema;
+
+// Advance given to an existing employee (the employee comes from the URL)
+export const employeeAdvanceSchema = z.object({
+    date: pastOrTodayDateSchema("Advance date"),
+    amount: decimalNumberSchema("Advance amount", 10, 2).refine((val) => val > 0, "Advance amount must be greater than zero"),
+    paymentMode: enumSchema("Payment mode", PAYMENT_MODES),
+    remark: sanitize(z.string().max(250, "Remark must be at most 250 characters long")).optional(),
+});

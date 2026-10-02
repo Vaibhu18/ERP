@@ -16,20 +16,20 @@ import { buildEmailShell, buildLetterhead } from "./emailShell.js";
 const sectionTitle = (text) =>
     `<div style="font-size:10px;font-weight:700;color:${T.accent};letter-spacing:0.8px;text-transform:uppercase;margin-bottom:6px;">${esc(text)}</div>`;
 
-const note = (title, text, marginTop = 0) => `
+export const note = (title, text, marginTop = 0) => `
   <div style="margin-top:${marginTop}px;">
     <div style="font-size:11px;font-weight:700;color:${T.ink};">${esc(title)}</div>
     <div style="font-size:11px;color:${T.muted};margin-top:2px;line-height:1.5;">${esc(text)}</div>
   </div>`;
 
-const partyCard = (party) => `
+export const partyCard = (party) => `
   ${sectionTitle(party.label)}
   <div style="border:1px solid ${T.line};border-radius:6px;padding:10px 12px;">
     <div style="font-size:14px;font-weight:700;color:${T.ink};margin-bottom:3px;">${esc(party.name)}</div>
     ${party.lines.filter(Boolean).map((l) => `<div style="font-size:12px;color:${T.text};margin-top:1px;line-height:1.4;">${esc(l)}</div>`).join("")}
   </div>`;
 
-const settlementGrid = (settlement) => {
+export const settlementGrid = (settlement) => {
     const cells = settlement.items.map(
         (item) => `
         <td width="50%" valign="top" style="padding:6px 8px;">
@@ -47,7 +47,7 @@ const settlementGrid = (settlement) => {
   </table>`;
 };
 
-const itemsTable = (columns, rows) => {
+export const itemsTable = (columns, rows) => {
     const cell = (value, column) => {
         const c = typeof value === "object" && value !== null ? value : { text: value };
         return `
@@ -78,7 +78,7 @@ const itemsTable = (columns, rows) => {
   </table>`;
 };
 
-const totalsBlock = ({ rows, grand }) => `
+export const totalsBlock = ({ rows, grand }) => `
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
     ${rows
         .map(

@@ -14,10 +14,11 @@ const PRINT_CSS = `
 @media print {
     @page { size: A4 portrait; margin: 0; }
     html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; height: auto !important; overflow: visible !important; }
-    body * { visibility: hidden !important; }
-    #${SHEET_ID}, #${SHEET_ID} * { visibility: visible !important; }
-    [role="dialog"]:has(#${SHEET_ID}) { position: absolute !important; inset: 0 auto auto 0 !important; transform: none !important; max-height: none !important; overflow: visible !important; }
-    [data-invoice-viewer], [data-invoice-viewer-body] { height: auto !important; max-height: none !important; overflow: visible !important; }
+    body > *:not([role="dialog"]) { display: none !important; }
+    [role="dialog"]:has(#${SHEET_ID}) { position: absolute !important; inset: 0 auto auto 0 !important; transform: none !important; translate: none !important; scale: none !important; animation: none !important; width: 210mm !important; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; display: block !important; }
+    [data-invoice-viewer] { display: block !important; height: auto !important; max-height: none !important; overflow: visible !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+    [data-invoice-viewer-toolbar] { display: none !important; }
+    [data-invoice-viewer-body] { display: block !important; height: auto !important; max-height: none !important; overflow: visible !important; padding: 0 !important; background: transparent !important; }
     [data-sheet-frame] { width: auto !important; height: auto !important; }
     [data-sheet-scaled] { transform: none !important; }
     #${SHEET_ID} { position: absolute !important; left: 0 !important; top: 0 !important; width: 210mm !important; min-height: 297mm !important; box-shadow: none !important; }
@@ -65,7 +66,7 @@ const InvoiceViewer = ({ invoice, heading, icon: Icon, onClose }) => {
         >
             <style>{PRINT_CSS}</style>
 
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-3 sm:px-5">
+            <div data-invoice-viewer-toolbar className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-3 sm:px-5">
                 <div className="flex min-w-0 items-center gap-2.5">
                     {Icon && (
                         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">

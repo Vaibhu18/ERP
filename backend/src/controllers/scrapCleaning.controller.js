@@ -9,6 +9,7 @@ import { istMonthString, normalizeToUtcMidnight } from "../utils/date.js";
 import { HttpError, withTransaction } from "../utils/transaction.js";
 import { adjustCash, round2 } from "../services/ledger.service.js";
 import { assertCanModify, sendError } from "../services/bill.service.js";
+import { queueVoucherEmail, queueVoucherEmailFrom, snapshotVoucher } from "../services/email.service.js";
 
 /**
  * Scrap cleaning is done by teams of Cleaner employees and paid per team, not per person:
@@ -418,6 +419,7 @@ export const addPayment = async (req, res) => {
         const payment = await withTransaction((session) =>
             applyPayment({ payment: new CleaningPayment({ createdBy: userId }), body: req.body, userId, session })
         );
+        queueVoucherEmail("CLEANING", payment._id);
         return successResponse(res, 201, "Cleaning team payment recorded successfully.", {
             payment: await populatePayment(payment._id),
         });
@@ -439,6 +441,7 @@ export const updatePayment = async (req, res) => {
             assertCanModify(payment, userId, "payment", "update");
             await applyPayment({ payment, body: req.body, userId, session });
         });
+        queueVoucherEmail("CLEANING", paymentId, { action: "updated" });
         return successResponse(res, 200, "Cleaning team payment updated successfully.", {
             payment: await populatePayment(paymentId),
         });
@@ -454,6 +457,8 @@ export const deletePayment = async (req, res) => {
         return errorResponse(res, 400, "INVALID_ID", "Invalid payment ID provided.");
     }
     try {
+        // The record is gone once deleted, so capture what the email needs first
+        const snapshot = await snapshotVoucher("CLEANING", paymentId);
         await withTransaction(async (session) => {
             const payment = await CleaningPayment.findById(paymentId).session(session);
             if (!payment) throw new HttpError(404, "PAYMENT_NOT_FOUND", "Cleaning team payment not found.");
@@ -465,6 +470,7 @@ export const deletePayment = async (req, res) => {
             await adjustCash(payment.amount, userId, session);
             await CleaningPayment.deleteOne({ _id: payment._id }).session(session);
         });
+        queueVoucherEmailFrom(snapshot, { action: "deleted" });
         return successResponse(res, 200, "Payment deleted and amount returned to the account.");
     } catch (error) {
         return sendError(res, error, "Delete Cleaning Payment");

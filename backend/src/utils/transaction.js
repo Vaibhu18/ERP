@@ -1,10 +1,13 @@
 import mongoose from "mongoose";
 
-// Standalone MongoDB (no replica set) cannot run multi-document transactions
+// Standalone MongoDB (no replica set) cannot run multi-document transactions. Depending on which operation
+// runs first inside the transaction, the driver reports it as "Transaction numbers are only allowed..."
+// (a read) or, for a write, as "This MongoDB deployment does not support retryable writes..." without a code.
 const isTransactionUnsupported = (error) =>
     error?.code === 20 ||
     error?.codeName === "IllegalOperation" ||
-    /Transaction numbers are only allowed/i.test(error?.message || "");
+    error?.originalError?.code === 20 ||
+    /Transaction numbers are only allowed|does not support retryable writes/i.test(error?.message || "");
 
 /**
  * Runs `work(session)` inside a MongoDB transaction so a bill, its stock movement, cash entry,

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -13,11 +14,14 @@ import {
     HiOutlinePencilSquare,
     HiOutlineTrash,
     HiOutlineExclamationTriangle,
+    HiOutlineBanknotes,
 } from "react-icons/hi2";
 import { CgSpinner } from "react-icons/cg";
 
 import AgGridTable from "@/components/reusables/AgGridTable";
 import { useEmployee } from "../employeeContext";
+import EmployeeAdvances from "../components/EmployeeAdvances";
+import GiveAdvanceModal from "../components/GiveAdvanceModal";
 import { exportToExcel } from "@/utils/excelExport";
 import { formatDateToISO } from "@/utils/dateUtils";
 import { errorFormatter } from "@/utils/errorFormatter";
@@ -90,6 +94,7 @@ const EmployeeDetails = ({ onEditEmployee }) => {
     } = useEmployee();
 
     const [deleteTarget, setDeleteTarget] = useState(null);
+    const [advanceTarget, setAdvanceTarget] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
     const gridRef = useRef(null);
@@ -236,9 +241,9 @@ const EmployeeDetails = ({ onEditEmployee }) => {
             {
                 headerName: "Actions",
                 field: "actions",
-                width: 110,
-                minWidth: 100,
-                maxWidth: 120,
+                width: 145,
+                minWidth: 135,
+                maxWidth: 155,
                 sortable: false,
                 filter: false,
                 suppressMenu: true,
@@ -247,8 +252,19 @@ const EmployeeDetails = ({ onEditEmployee }) => {
                 cellRenderer: (params) => {
                     const row = params.data;
                     if (!row) return null;
+                    const inactive = row.isActive === false;
                     return (
                         <div className="flex items-center gap-1 h-full">
+                            <button
+                                type="button"
+                                onClick={() => setAdvanceTarget(row)}
+                                disabled={inactive}
+                                className="p-1.5 rounded-md hover:bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:text-amber-700 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                                title={inactive ? "Activate the employee to give an advance" : "Give Advance"}
+                                aria-label="Give Advance"
+                            >
+                                <HiOutlineBanknotes className="w-4 h-4" />
+                            </button>
                             <button
                                 type="button"
                                 onClick={() => onEditEmployee(row)}
@@ -526,6 +542,8 @@ const EmployeeDetails = ({ onEditEmployee }) => {
                     </div>
                 }
             />
+
+            <GiveAdvanceModal isOpen={Boolean(advanceTarget)} employee={advanceTarget} onClose={() => setAdvanceTarget(null)} />
 
             {/* Delete Confirmation Alert Dialog */}
             <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
@@ -1047,10 +1065,10 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                         ) : null}
                     </div>
 
-                    {/* Initial Advance Balance */}
+                    {/* Advance: given once here at registration; later advances use "Give Advance" */}
                     <div>
                         <FormLabel htmlFor="advancedAmount" required>
-                            Initial Advance Balance (₹)
+                            {isEditMode ? "Advance Outstanding (₹)" : "Opening Advance (₹)"}
                         </FormLabel>
                         <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
@@ -1061,15 +1079,22 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
                                 type="text"
                                 min="0"
                                 placeholder="0.00"
+                                readOnly={isEditMode}
                                 {...advancedAmountField}
                                 onChange={handleFieldChange("advancedAmount", advancedAmountField)}
-                                className={`pl-7 ${errors.advancedAmount ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
+                                className={`pl-7 ${isEditMode ? "bg-muted/50 cursor-not-allowed text-muted-foreground" : errors.advancedAmount ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
                             />
                         </div>
-                        {errors.advancedAmount && (
+                        {errors.advancedAmount ? (
                             <FieldError>
                                 {errors.advancedAmount.message}
                             </FieldError>
+                        ) : (
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                                {isEditMode
+                                    ? "Read-only. To lend more, use Give Advance (banknote icon in the list, or the Advances tab)."
+                                    : "Optional. Given now: deducted from the account and added to the receivable. Later advances: use Give Advance."}
+                            </p>
                         )}
                     </div>
                 </div>
@@ -1159,7 +1184,9 @@ const AddEmployeeForm = ({ onCancel, onSuccess }) => {
 // =========================================================================
 const Employee = () => {
     const { employees, editingEmployee, setEditingEmployee } = useEmployee();
-    const [activeTab, setActiveTab] = useState("list"); // "list" | "form"
+    // "list" | "advances" | "form"; /employees?tab=advances opens the Advances tab directly
+    const [searchParams] = useSearchParams();
+    const [activeTab, setActiveTab] = useState(searchParams.get("tab") === "advances" ? "advances" : "list");
 
     const isEditMode = Boolean(editingEmployee && (editingEmployee._id || editingEmployee.id));
 
@@ -1184,16 +1211,17 @@ const Employee = () => {
             <PageHeader
                 title="Employees Management"
                 badge={`${employees.length} Staff`}
-                description="Manage staff profiles, role classifications, daily wages, and contact records."
+                description="Manage staff profiles, role classifications, daily wages, advances, and contact records."
                 tabs={
                     <PageTabs
                         value={activeTab}
                         onChange={(tab) => {
-                            if (tab === "list" && isEditMode) setEditingEmployee(null);
+                            if (tab !== "form" && isEditMode) setEditingEmployee(null);
                             setActiveTab(tab);
                         }}
                         items={[
                             { value: "list", label: "Employees List", count: employees.length },
+                            { value: "advances", label: "Advances" },
                             isEditMode
                                 ? { value: "form", label: "Edit Employee", status: "Editing" }
                                 : { value: "form", label: "Add Employee" },
@@ -1205,6 +1233,8 @@ const Employee = () => {
             {/* Content Tabs */}
             {activeTab === "list" ? (
                 <EmployeeDetails onEditEmployee={handleEditFromGrid} />
+            ) : activeTab === "advances" ? (
+                <EmployeeAdvances />
             ) : (
                 <AddEmployeeForm
                     key={editingEmployee?._id || editingEmployee?.id || "create"}

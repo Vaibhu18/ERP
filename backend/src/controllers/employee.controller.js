@@ -1,34 +1,24 @@
 import mongoose from "mongoose";
-import Employee from "../models/employee.model.js";
-import { nextDocumentNumber } from "../services/documentNumber.service.js";
-import { errorResponse, successResponse } from "../utils/response.js";
 import Account from "../models/account.model.js";
+import Employee from "../models/employee.model.js";
+import { giveAdvance, receiveAdvance } from "../services/advance.service.js";
+import { sendError } from "../services/bill.service.js";
+import { nextDocumentNumber } from "../services/documentNumber.service.js";
+import { queueVoucherEmail } from "../services/email.service.js";
 import { round2 } from "../services/ledger.service.js";
-import { HttpError } from "../utils/transaction.js";
-
-/**
- * Moves cash and the staff-advance receivable together in one atomic update:
- * a positive delta lends more to the employee (cash out), a negative delta takes advance back (cash in).
- * Throws when the account is missing or cannot cover a new advance.
- */
-const applyAdvanceDelta = async (delta, userId) => {
-    const amount = round2(delta);
-    if (amount === 0) return;
-
-    const updated = await Account.findOneAndUpdate(
-        amount > 0 ? { balance: { $gte: amount } } : {},
-        { $inc: { balance: -amount, receivableAmount: amount }, $set: { updatedBy: userId } },
-        { returnDocument: "after" }
-    );
-    if (updated) return;
-
-    if (!(await Account.exists({}))) {
-        throw new HttpError(404, "ACCOUNT_NOT_FOUND", "Account not found.");
-    }
-    throw new HttpError(400, "INSUFFICIENT_BALANCE", "Insufficient balance in the account.");
-};
+import { istTodayString, normalizeToUtcMidnight } from "../utils/date.js";
+import { errorResponse, successResponse } from "../utils/response.js";
+import { HttpError, withTransaction } from "../utils/transaction.js";
 
 const sendHttpError = (res, error) => errorResponse(res, error.status, error.code, error.message);
+
+/** Fails early (before an employee is created) when the account cannot fund the opening advance. */
+const assertAccountCanFund = async (amount) => {
+    if (!(await Account.exists({}))) throw new HttpError(404, "ACCOUNT_NOT_FOUND", "Account not found.");
+    if (!(await Account.exists({ balance: { $gte: amount } }))) {
+        throw new HttpError(400, "INSUFFICIENT_BALANCE", "Insufficient balance in the account to give this advance.");
+    }
+};
 
 export const registerEmployee = async (req, res) => {
     try {
@@ -56,36 +46,44 @@ export const registerEmployee = async (req, res) => {
         }
 
         const actingUserId = req.user._id || req.userId;
-        if (advancedAmount > 0) {
-            await applyAdvanceDelta(advancedAmount, actingUserId);
-        }
+        const openingAdvance = round2(advancedAmount || 0);
+        if (openingAdvance > 0) await assertAccountCanFund(openingAdvance);
 
+        // The advance is not stored on the new employee directly: it is given through the same path as every
+        // later advance (account debit, receivable, cash-book line and advance record), in one transaction
         const employeeData = {
             ...req.body,
+            advancedAmount: 0,
             isDelete: false,
-            createdBy: req.user._id || req.userId,
+            createdBy: actingUserId,
         };
 
         if (panNoUpper) employeeData.panNo = panNoUpper;
         if (contactTrimmed) employeeData.contact = contactTrimmed;
         if (adharNoTrimmed) employeeData.adharNo = adharNoTrimmed;
 
-        let employee;
+        const { employeeId, advanceId } = await withTransaction(async (session) => {
+            employeeData.employeeCode = await nextDocumentNumber("EMPLOYEE", session);
+            const [created] = await Employee.create([employeeData], { session });
 
-        try {
-            employeeData.employeeCode = await nextDocumentNumber("EMPLOYEE");
-            employee = await Employee.create(employeeData);
-        } catch (error) {
-            // The employee was never created, so give the advance back
-            if (advancedAmount > 0) {
-                await applyAdvanceDelta(-advancedAmount, actingUserId).catch((rollbackError) =>
-                    console.error("CRITICAL: Employee advance rollback failed: ", rollbackError?.message || rollbackError)
-                );
+            let advance = null;
+            if (openingAdvance > 0) {
+                advance = await giveAdvance({
+                    empId: created._id,
+                    amount: openingAdvance,
+                    date: normalizeToUtcMidnight(istTodayString()),
+                    paymentMode: "Cash",
+                    remark: "Opening advance given at registration",
+                    userId: actingUserId,
+                    session,
+                });
             }
-            if (error?.code === 11000) throw error;
-            return errorResponse(res, 500, "INTERNAL_SERVER_ERROR", "Failed to create employee.");
-        }
+            return { employeeId: created._id, advanceId: advance?._id };
+        });
 
+        if (advanceId) queueVoucherEmail("ADVANCE", advanceId);
+
+        const employee = await Employee.findById(employeeId);
         return successResponse(res, 201, "Employee registered successfully.", { employee });
     } catch (error) {
         if (error instanceof HttpError) return sendHttpError(res, error);
@@ -129,7 +127,7 @@ export const updateEmployee = async (req, res) => {
             return errorResponse(res, 403, "FORBIDDEN", "You do not have permission to update this employee.");
         }
 
-        const { contact, adharNo, panNo, advancedAmount } = req.body;
+        const { contact, adharNo, panNo } = req.body;
         const panNoUpper = panNo ? panNo.trim().toUpperCase() : null;
         const contactTrimmed = contact ? contact.trim() : null;
         const adharNoTrimmed = adharNo ? adharNo.trim() : null;
@@ -154,15 +152,10 @@ export const updateEmployee = async (req, res) => {
             }
         }
 
-        const actingUserId = req.user._id || req.userId;
-        const advanceDelta =
-            advancedAmount === undefined ? 0 : round2(advancedAmount - (existingEmployee.advancedAmount || 0));
-        if (advanceDelta !== 0) {
-            await applyAdvanceDelta(advanceDelta, actingUserId);
-        }
-
         // Sanitize update data to prevent mass-assignment
         const updateData = { ...req.body };
+        // The advance moves cash and the receivable, so it changes only through "Give Advance" and Payroll recovery
+        delete updateData.advancedAmount;
         delete updateData._id;
         delete updateData.employeeCode;
         delete updateData.isDelete;
@@ -183,12 +176,6 @@ export const updateEmployee = async (req, res) => {
                 { returnDocument: 'after', runValidators: true }
             ).populate("createdBy", "_id name email");
         } catch (error) {
-            // The employee was not updated, so undo the cash movement
-            if (advanceDelta !== 0) {
-                await applyAdvanceDelta(-advanceDelta, actingUserId).catch((rollbackError) =>
-                    console.error("CRITICAL: Employee advance rollback failed: ", rollbackError?.message || rollbackError)
-                );
-            }
             if (error?.code === 11000) throw error;
             return errorResponse(res, 500, "INTERNAL_SERVER_ERROR", "Something went wrong.");
         }
@@ -340,5 +327,73 @@ export const deleteEmployee = async (req, res) => {
     } catch (error) {
         console.error("Employee Delete Controller Error: ", error?.message || error);
         return errorResponse(res, 500, "INTERNAL_SERVER_ERROR", "Something went wrong.");
+    }
+};
+
+// ============================== Advances ==============================
+
+/** Gives an advance to an employee at any time: account −, receivable +, employee advance +, cash-book line. */
+export const giveEmployeeAdvance = async (req, res) => {
+    const { id } = req.params;
+    const userId = req.user?._id || req.userId;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        return errorResponse(res, 400, "INVALID_ID", "Invalid employee ID provided.");
+    }
+
+    try {
+        const date = normalizeToUtcMidnight(req.body.date);
+        if (!date) throw new HttpError(400, "INVALID_DATE", "Please provide a valid advance date.");
+
+        const advance = await withTransaction((session) =>
+            giveAdvance({
+                empId: id,
+                amount: req.body.amount,
+                date,
+                paymentMode: req.body.paymentMode || "Cash",
+                remark: req.body.remark || "",
+                userId,
+                session,
+            })
+        );
+        queueVoucherEmail("ADVANCE", advance._id);
+
+        // The employee's new total advance, for the list to show
+        const employee = await Employee.findById(id).lean();
+        return successResponse(res, 201, "Advance given successfully.", { employee });
+    } catch (error) {
+        return sendError(res, error, "Give Employee Advance");
+    }
+};
+
+/** The employee pays back (part of) their advance: account +, receivable −, employee advance −, Credit cash-book line. */
+export const receiveEmployeeAdvance = async (req, res) => {
+    const { id } = req.params;
+    const userId = req.user?._id || req.userId;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        return errorResponse(res, 400, "INVALID_ID", "Invalid employee ID provided.");
+    }
+
+    try {
+        const date = normalizeToUtcMidnight(req.body.date);
+        if (!date) throw new HttpError(400, "INVALID_DATE", "Please provide a valid date.");
+
+        const advance = await withTransaction((session) =>
+            receiveAdvance({
+                empId: id,
+                amount: req.body.amount,
+                date,
+                paymentMode: req.body.paymentMode || "Cash",
+                remark: req.body.remark || "",
+                userId,
+                session,
+            })
+        );
+        queueVoucherEmail("ADVANCE", advance._id);
+
+        // The employee's new pending advance, for the list to show
+        const employee = await Employee.findById(id).lean();
+        return successResponse(res, 201, "Advance received successfully.", { employee });
+    } catch (error) {
+        return sendError(res, error, "Receive Employee Advance");
     }
 };

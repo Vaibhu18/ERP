@@ -8,6 +8,7 @@ import { errorResponse, successResponse } from "../utils/response.js";
 import { normalizeToUtcMidnight, parseAndValidateDateRange, istMonthString } from "../utils/date.js";
 import { round2 } from "../services/ledger.service.js";
 import { sendError } from "../services/bill.service.js";
+import { queueVoucherEmail, queueVoucherEmailFrom, snapshotVoucher } from "../services/email.service.js";
 import { HttpError, withTransaction } from "../utils/transaction.js";
 
 /**
@@ -350,6 +351,8 @@ export const addPayment = async (req, res) => {
             return { paymentId: createdPayment._id, transaction: createdTransaction };
         });
 
+        queueVoucherEmail("SALARY", paymentId);
+
         const payment = await Payment.findById(paymentId)
             .populate("empId", EMPLOYEE_POPULATE)
             .populate("createdBy", "name email role")
@@ -628,6 +631,8 @@ export const updatePayment = async (req, res) => {
             await existingPayment.save({ session });
         });
 
+        queueVoucherEmail("SALARY", paymentId, { action: "updated" });
+
         const payment = await Payment.findById(paymentId)
             .populate("empId", EMPLOYEE_POPULATE)
             .populate("createdBy", "name email role")
@@ -652,6 +657,8 @@ export const deletePayment = async (req, res) => {
     }
 
     try {
+        // The record is gone once deleted, so capture what the email needs first
+        const snapshot = await snapshotVoucher("SALARY", paymentId);
         await withTransaction(async (session) => {
             const existingPayment = await Payment.findById(paymentId).session(session);
             if (!existingPayment) {
@@ -681,6 +688,7 @@ export const deletePayment = async (req, res) => {
 
             await Payment.findByIdAndDelete(paymentId, { session });
         });
+        queueVoucherEmailFrom(snapshot, { action: "deleted" });
 
         return successResponse(res, 200, "Payment deleted successfully and ledger changes reverted.");
     } catch (error) {

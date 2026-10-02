@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useRef } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -27,6 +27,8 @@ import { useAccount } from "../accountContext";
 import { useCustomer } from "@/features/customer/customerContext";
 import { exportToExcel, describeDateRange } from "@/utils/excelExport";
 import { getLast30DaysRange } from "@/utils/dateUtils";
+import { transactionCounterparty } from "@/utils/transactionParty";
+import { employeeService } from "@/features/Employee/employee.service";
 
 export const Overview = () => {
     const navigate = useNavigate();
@@ -80,13 +82,51 @@ export const Overview = () => {
         };
     }, [transactions]);
 
-    // Top pending debtors (Receivables)
+    // Employees with an advance still owe it to the company, so they count as receivables too
+    const [staffAdvances, setStaffAdvances] = useState([]);
+    const fetchStaffAdvances = useCallback(
+        () =>
+            employeeService
+                .getEmployeeList()
+                .then((res) => (res?.data?.data?.employees || []).filter((e) => Number(e.advancedAmount || 0) > 0)),
+        []
+    );
+    const loadStaffAdvances = useCallback(() => fetchStaffAdvances().then(setStaffAdvances), [fetchStaffAdvances]);
+    useEffect(() => {
+        let cancelled = false;
+        fetchStaffAdvances()
+            .then((list) => {
+                if (!cancelled) setStaffAdvances(list);
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [fetchStaffAdvances]);
+
+    // Top pending debtors (Receivables): customers and employees with an advance, largest first
     const topReceivables = useMemo(() => {
-        return [...customers]
+        const fromCustomers = customers
             .filter((c) => Number(c.receivableAmount || 0) > 0)
-            .sort((a, b) => Number(b.receivableAmount || 0) - Number(a.receivableAmount || 0))
-            .slice(0, 5);
-    }, [customers]);
+            .map((c) => {
+                const isFarmer = c.customerType === "Farmer";
+                return {
+                    key: c._id,
+                    kind: isFarmer ? "farmer" : "party",
+                    name: isFarmer ? c.farmerName : c.companyName || c.ownerName,
+                    sub: c.contact,
+                    amount: Number(c.receivableAmount || 0),
+                };
+            });
+        const fromEmployees = staffAdvances.map((e) => ({
+            key: `emp-${e._id || e.id}`,
+            kind: "employee",
+            name: e.name,
+            sub: ["Employee advance", e.employeeCode].filter(Boolean).join(" • "),
+            amount: Number(e.advancedAmount || 0),
+        }));
+        return [...fromCustomers, ...fromEmployees].sort((a, b) => b.amount - a.amount).slice(0, 5);
+    }, [customers, staffAdvances]);
 
     // Top pending creditors (Payables)
     const topPayables = useMemo(() => {
@@ -103,6 +143,7 @@ export const Overview = () => {
                 fetchAccount(),
                 fetchTransactions(dateRange.startDate, dateRange.endDate),
                 getCustomerList(),
+                loadStaffAdvances(),
             ]);
             toast.success("Account overview refreshed");
         } catch (error) {
@@ -110,7 +151,7 @@ export const Overview = () => {
                 description: error?.message,
             });
         }
-    }, [fetchAccount, fetchTransactions, getCustomerList, dateRange]);
+    }, [fetchAccount, fetchTransactions, getCustomerList, loadStaffAdvances, dateRange]);
 
     // Date range change handler
     const handleDateRangeChange = useCallback(
@@ -136,11 +177,14 @@ export const Overview = () => {
         try {
             const exportData = visibleTransactions.map((tx, idx) => {
                 const cust = tx.custId;
+                const other = cust ? null : transactionCounterparty(tx);
                 const custName = cust
                     ? cust.customerType === "Farmer"
                         ? cust.farmerName
                         : `${cust.companyName || ""}${cust.ownerName ? ` (${cust.ownerName})` : ""}`
-                    : "Unknown Party";
+                    : other
+                      ? `${other.name} (${other.sub})`
+                      : "Unknown Party";
                 const amount = Number(tx.totalAmount || 0);
 
                 return {
@@ -252,7 +296,22 @@ export const Overview = () => {
                 flex: 1.5,
                 cellRenderer: (params) => {
                     const cust = params.data?.custId;
-                    if (!cust) return <span className="text-muted-foreground text-xs italic">Unknown</span>;
+                    if (!cust) {
+                        // Salary, advances, expenses and cleaning-team payments have no customer
+                        const other = transactionCounterparty(params.data);
+                        if (!other) return <span className="text-muted-foreground text-xs italic">Unknown</span>;
+                        return (
+                            <div className="flex justify-start items-center h-full gap-2">
+                                <div className="size-7 rounded-lg flex items-center justify-center shrink-0 text-amber-600 dark:text-amber-400">
+                                    <HiOutlineUser className="size-3.5" />
+                                </div>
+                                <div className="min-w-0 flex flex-col justify-center h-full mt-2">
+                                    <div className="font-semibold text-foreground text-xs truncate -mb-2.5">{other.name}</div>
+                                    <div className="text-[11px] text-muted-foreground truncate">{other.sub}</div>
+                                </div>
+                            </div>
+                        );
+                    }
 
                     const isFarmer = cust.customerType === "Farmer";
                     const mainName = isFarmer
@@ -412,30 +471,30 @@ export const Overview = () => {
                             </div>
                         ) : (
                             <div className="space-y-2">
-                                {topReceivables.map((cust) => {
-                                    const isFarmer = cust.customerType === "Farmer";
-                                    const name = isFarmer ? cust.farmerName : cust.companyName || cust.ownerName;
+                                {topReceivables.map((item) => {
+                                    const badge = {
+                                        farmer: { letter: "F", className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
+                                        party: { letter: "P", className: "bg-blue-500/10 text-blue-600 dark:text-blue-400" },
+                                        employee: { letter: "E", className: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
+                                    }[item.kind];
                                     return (
                                         <div
-                                            key={cust._id}
-                                            className="flex items-center justify-between p-2 rounded-lg bg-muted/40 hover:bg-muted/70 transition-colors"
+                                            key={item.key}
+                                            onClick={item.kind === "employee" ? () => navigate("/employees?tab=advances") : undefined}
+                                            className={`flex items-center justify-between p-2 rounded-lg bg-muted/40 hover:bg-muted/70 transition-colors ${item.kind === "employee" ? "cursor-pointer" : ""}`}
+                                            title={item.kind === "employee" ? "Open employee advances" : undefined}
                                         >
                                             <div className="flex items-center gap-2 min-w-0">
-                                                <span
-                                                    className={`size-6 rounded flex items-center justify-center text-[10px] font-bold ${isFarmer
-                                                        ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                                        : "bg-blue-500/10 text-blue-600 dark:text-blue-400"
-                                                        }`}
-                                                >
-                                                    {isFarmer ? "F" : "P"}
+                                                <span className={`size-6 rounded flex items-center justify-center text-[10px] font-bold ${badge.className}`}>
+                                                    {badge.letter}
                                                 </span>
                                                 <div className="truncate">
-                                                    <div className="text-xs font-semibold text-foreground truncate">{name}</div>
-                                                    <div className="text-[10px] text-muted-foreground">{cust.contact}</div>
+                                                    <div className="text-xs font-semibold text-foreground truncate">{item.name}</div>
+                                                    <div className="text-[10px] text-muted-foreground">{item.sub}</div>
                                                 </div>
                                             </div>
                                             <span className="text-xs font-bold text-amber-600 dark:text-amber-400 shrink-0 ml-2">
-                                                {Number(cust.receivableAmount || 0).toLocaleString("en-IN", {
+                                                {item.amount.toLocaleString("en-IN", {
                                                     minimumFractionDigits: 2,
                                                 })}
                                             </span>

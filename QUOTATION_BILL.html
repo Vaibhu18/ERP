@@ -12,14 +12,13 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 
     <!-- ============================================================== -->
-    <!-- CLIENT INFORMATION (Edit these 5 variables for any new client) -->
+    <!-- CLIENT INFORMATION (Edit these 4 variables for any new client) -->
     <!-- ============================================================== -->
     <script>
         const companyName = "Swara Enterprises";
         const address = "Vikasnagar, Baramati, Maharashtra 413133";
         const phone = "+91 98765 43210";
         const email = "swaraenterprises@gmail.com";
-        const GSTIN = "23DABCF5501Z6Z2";
 
         // Automatically injects variables into the quotation
         function applyClientVariables() {
@@ -31,8 +30,16 @@
             set("client-address", address);
             set("client-phone", phone);
             set("client-email", email);
-            set("client-gstin", GSTIN);
             set("client-sig-name", companyName);
+
+            // Quotation date = today; valid for one calendar month from today
+            const today = new Date();
+            const validUntil = new Date(today.getFullYear(), today.getMonth() + 1, today.getDate());
+            if (validUntil.getMonth() !== (today.getMonth() + 1) % 12) validUntil.setDate(0); // e.g. 31 Jan -> 28/29 Feb
+            const fmt = (d, month) => `${String(d.getDate()).padStart(2, "0")} ${d.toLocaleString("en-US", { month })} ${d.getFullYear()}`;
+            set("quote-date", fmt(today, "short"));
+            set("quote-valid-until", fmt(validUntil, "short"));
+            set("quote-valid-until-long", fmt(validUntil, "long"));
         }
 
         if (document.readyState === "loading") {
@@ -222,7 +229,7 @@
             margin-bottom: 12px;
         }
 
-        .two-col > div {
+        .two-col>div {
             display: flex;
             flex-direction: column;
         }
@@ -596,18 +603,15 @@
                     <div class="brand-company">Crafting Modern Software Solutions</div>
                     <div class="brand-line">Mahila Society, Baramati, Maharashtra 413133</div>
                     <div class="brand-line">+91 86051 12318 &nbsp;·&nbsp; vcode.dev18@gmail.com</div>
-                    <div class="brand-line">GSTIN: 27AABCF8901Z1Z5</div>
                 </div>
             </div>
             <div class="doc-block">
                 <div class="doc-title">COMMERCIAL QUOTATION</div>
                 <div class="meta-row"><span class="meta-label">No.</span><span class="meta-value">QUO-2026-001</span>
                 </div>
-                <div class="meta-row"><span class="meta-label">Date</span><span class="meta-value">02 Oct 2026</span>
+                <div class="meta-row"><span class="meta-label">Date</span><span class="meta-value" id="quote-date">02 Oct 2026</span>
                 </div>
-                <div class="meta-row"><span class="meta-label">Valid until</span><span class="meta-value">01 Nov
-                        2026</span></div>
-                <span class="badge">QUOTATION</span>
+                <div class="meta-row"><span class="meta-label">Valid until</span><span class="meta-value" id="quote-valid-until">02 Nov 2026</span></div>
             </div>
         </header>
         <div class="rule"></div>
@@ -621,7 +625,6 @@
                     <p id="client-address">Mahila Society, Baramati, Maharashtra 413133</p>
                     <p>Phone: <span id="client-phone">+91 98765 43210</span></p>
                     <p>Email: <span id="client-email">client@swaraenterprises.com</span></p>
-                    <p>GSTIN: <span id="client-gstin">27AABCF8901Z1Z5</span></p>
                 </div>
             </div>
             <div>
@@ -644,8 +647,8 @@
                         <div class="cell-value">Advance, per billing period</div>
                     </div>
                     <div class="cell">
-                        <div class="cell-label">Tax</div>
-                        <div class="cell-value">GST @ 18%</div>
+                        <div class="cell-label">Annual plan benefit</div>
+                        <div class="cell-value">1 month free</div>
                     </div>
                     <div class="cell wide">
                         <div class="cell-label">Inclusions &amp; support</div>
@@ -671,7 +674,7 @@
                 <div class="module">Expenses &amp; Cash</div>
                 <div class="module">Employee Management</div>
                 <div class="module">Attendance &amp; Payroll</div>
-                <div class="module">Reports</div>
+                <div class="module">Email Reports (Sale, Purchase, Daily Summary)</div>
                 <div class="module">User &amp; Access Management</div>
                 <div class="module">Cloud Backup</div>
                 <div class="module">24/7 Tech Support &amp; Updates</div>
@@ -686,9 +689,8 @@
                     <tr>
                         <th style="width:6%; text-align:center">#</th>
                         <th>Plan</th>
-                        <th class="num" style="width:17%">Base Price</th>
-                        <th class="num" style="width:17%">GST 18%</th>
-                        <th class="num" style="width:18%">Total</th>
+                        <th class="num" style="width:20%">Price</th>
+                        <th class="num" style="width:20%">Total</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -698,20 +700,18 @@
                             <div class="strong">Monthly ERP Subscription</div>
                             <div class="sub">Access for 1 month. Recurring monthly billing.</div>
                         </td>
-                        <td class="num">₹2,999.00</td>
-                        <td class="num">₹539.82</td>
-                        <td class="num strong">₹3,538.82</td>
+                        <td class="num">₹3,500.00</td>
+                        <td class="num strong">₹3,500.00</td>
                     </tr>
                     <tr>
                         <td style="text-align:center">2</td>
                         <td>
                             <div class="strong">Annual ERP Subscription</div>
-                            <div class="sub">12 months of ERP access, charged as 11 months of the monthly base
+                            <div class="sub">12 months of ERP access, charged as 11 months of the monthly
                                 subscription.</div>
                         </td>
-                        <td class="num">₹32,989.00</td>
-                        <td class="num">₹5,938.02</td>
-                        <td class="num strong">₹38,927.02</td>
+                        <td class="num">₹38,500.00</td>
+                        <td class="num strong">₹38,500.00</td>
                     </tr>
                 </tbody>
             </table>
@@ -721,23 +721,19 @@
         <section class="summary">
             <div class="summary-left">
                 <div class="note-title">Amount in Words</div>
-                <div class="note">Rupees Thirty Eight Thousand Nine Hundred Twenty Seven and Two Paise Only</div>
+                <div class="note">Rupees Thirty Eight Thousand Five Hundred Only</div>
 
                 <div class="note-title">Annual Plan Benefit</div>
                 <div class="note">Pay for 11 months and receive 12 months of ERP access (1 month free). Compared with
-                    12 monthly payments, the annual plan saves <strong>₹3,538.82 including GST</strong>.</div>
+                    12 monthly payments, the annual plan saves <strong>₹3,500.00</strong>.</div>
 
                 <div class="closing">Thank you for your interest</div>
             </div>
             <div class="totals">
                 <div class="total-row"><span class="total-label">Annual subscription</span><span
-                        class="total-value">₹32,989.00</span></div>
-                <div class="total-row"><span class="total-label">CGST @ 9%</span><span class="total-value">+
-                        ₹2,969.01</span></div>
-                <div class="total-row"><span class="total-label">SGST @ 9%</span><span class="total-value">+
-                        ₹2,969.01</span></div>
+                        class="total-value">₹38,500.00</span></div>
                 <div class="grand"><span class="grand-label">Annual Total</span><span
-                        class="grand-value">₹38,927.02</span></div>
+                        class="grand-value">₹38,500.00</span></div>
             </div>
         </section>
 
@@ -745,15 +741,13 @@
         <section class="terms">
             <div class="note-title">Terms &amp; Conditions</div>
             <ol>
-                <li>All base prices are exclusive of GST. The GST-inclusive totals shown above are the amounts payable.
-                </li>
-                <li>Monthly subscription is ₹2,999 + 18% GST = ₹3,538.82 per month.</li>
-                <li>Annual subscription is ₹32,989 + 18% GST = ₹38,927.02 for 12 months of access.</li>
-                <li>The annual plan provides 12 months of access while charging the equivalent of 11 monthly base
+                <li>Monthly subscription is ₹3,500 per month.</li>
+                <li>Annual subscription is ₹38,500 for 12 months of access.</li>
+                <li>The annual plan provides 12 months of access while charging the equivalent of 11 monthly
                     subscriptions.</li>
                 <li><strong>Payment terms:</strong> subscription fees are payable in advance for the selected billing
                     period.</li>
-                <li>This quotation is valid until 01 November 2026.</li>
+                <li>This quotation is valid until <span id="quote-valid-until-long">02 November 2026</span>.</li>
                 <li>ERP features, support, hosting, backups and limits are subject to the final service agreement and
                     plan configuration.</li>
                 <li>This quotation is subject to client acceptance and confirmation by VCODE.DEV.</li>

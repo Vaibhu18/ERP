@@ -1486,6 +1486,7 @@ export const Purchase = ({ defaultTab = "bills" }) => {
             {/* View & Print Invoice Modal */}
             <Dialog open={Boolean(viewingBill)} onOpenChange={(open) => !open && setViewingBill(null)}>
                 <DialogContent
+                    showCloseButton={false}
                     className="!max-w-[95vw] md:!max-w-[940px] w-full p-0 border-0 bg-transparent shadow-none px-2 sm:px-0 max-h-[95vh] overflow-y-auto"
                 >
                     {viewingBill && (

@@ -28,7 +28,6 @@ export const buildLetterhead = ({ title, meta = [], status }) => {
     const brandLines = [
         esc(BRAND.address),
         [esc(BRAND.phone), BRAND.email && mailLink(BRAND.email)].filter(Boolean).join("  ·  "),
-        BRAND.gstin && `GSTIN: ${esc(BRAND.gstin)}`,
     ].filter(Boolean);
 
     const metaRows = meta

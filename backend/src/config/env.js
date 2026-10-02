@@ -31,7 +31,6 @@ const ENV = Object.freeze({
   CLIENT_ADDRESS: (process.env.CLIENT_ADDRESS || "").trim(),
   CLIENT_PHONE: (process.env.CLIENT_PHONE || "").trim(),
   CLIENT_EMAIL: (process.env.CLIENT_EMAIL || "").trim(),
-  CLIENT_GSTIN: (process.env.CLIENT_GSTIN || "").trim(),
   POWERED_BY: (process.env.POWERED_BY || "VCODE.DEV").trim(),
 
   // Email Notification System Configuration

@@ -94,8 +94,10 @@ const EmployeeAdvances = () => {
             },
             {
                 headerName: "Actions",
-                width: 110,
-                minWidth: 100,
+                field: "actions",
+                width: 175,
+                minWidth: 165,
+                maxWidth: 195,
                 sortable: false,
                 filter: false,
                 cellRenderer: (p) => {
@@ -103,25 +105,27 @@ const EmployeeAdvances = () => {
                     if (!employee) return null;
                     const inactive = employee.isActive === false;
                     return (
-                        <div className="flex h-full items-center gap-1">
+                        <div className="flex items-center gap-1.5 h-full">
                             <button
                                 type="button"
                                 onClick={() => setDialog({ mode: "give", employee })}
                                 disabled={inactive}
                                 title={inactive ? "Activate the employee to give an advance" : "Give more advance"}
                                 aria-label="Give more advance"
-                                className="cursor-pointer rounded-md p-1.5 text-amber-600 hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-40 dark:text-amber-400"
+                                className="inline-flex items-center justify-center gap-1 h-7 px-2 rounded-md border border-border bg-card hover:bg-muted text-foreground text-[11px] font-semibold transition-colors cursor-pointer shadow-2xs disabled:cursor-not-allowed disabled:opacity-40"
                             >
-                                <HiOutlineBanknotes className="size-4" />
+                                <HiOutlineBanknotes className="w-3.5 h-3.5 text-primary" />
+                                <span>Give</span>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setDialog({ mode: "receive", employee })}
                                 title="Receive advance back"
                                 aria-label="Receive advance back"
-                                className="cursor-pointer rounded-md p-1.5 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
+                                className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[11px] font-semibold shadow-2xs transition-all cursor-pointer active:scale-98"
                             >
-                                <HiOutlineArrowDownTray className="size-4" />
+                                <HiOutlineArrowDownTray className="w-3.5 h-3.5" />
+                                <span>Receive</span>
                             </button>
                         </div>
                     );

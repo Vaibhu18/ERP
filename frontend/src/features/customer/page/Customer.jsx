@@ -402,8 +402,7 @@ const CustomerList = ({ customerTypeFilter, onEditCustomer }) => {
             {
                 headerName: "Customer ID",
                 field: "customerCode",
-                width: 120,
-                minWidth: 105,
+                width: 140,
                 pinned: "left",
                 cellClass: "font-mono text-xs font-semibold text-primary",
                 valueFormatter: (params) => params.value || "—",

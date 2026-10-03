@@ -4,12 +4,9 @@ import "@fontsource/noto-sans/latin-700.css";
 import "@fontsource/noto-sans/latin-ext-400.css";
 import "@fontsource/noto-sans/latin-ext-600.css";
 import "@fontsource/noto-sans/latin-ext-700.css";
-import { RefreshCw } from "lucide-react";
-import logo from "@/assets/logo.jpg";
-import { BRAND } from "@/config/brand";
+import { HiOutlineArrowPath } from "react-icons/hi2";
 import { Button } from "@/components/ui/button";
-import { getFinancialYearLabel } from "@/utils/dateUtils";
-import { cn } from "@/lib/utils";
+import PageHeader from "@/components/page/PageHeader";
 import { DashboardProvider, useDashboard } from "../dashboardContext";
 import ActivityFeed from "../components/ActivityFeed";
 import AttentionPanel from "../components/AttentionPanel";
@@ -28,55 +25,38 @@ import {
     WorkforceKpis,
 } from "../components/WorkforceSections";
 
-const formatToday = () =>
-    new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-
 const formatTime = (timestamp) =>
     new Date(timestamp).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
-const RefreshButton = () => {
+const DashboardHeader = () => {
     const { refresh, isLoading, updatedAt } = useDashboard();
     return (
-        <div className="flex items-center gap-2">
-            {updatedAt && <span className="hidden text-xs text-muted-foreground sm:inline">Updated {formatTime(updatedAt)}</span>}
-            <Button
-                type="button"
-                variant="outline"
-                onClick={refresh}
-                disabled={isLoading}
-                className="h-9 cursor-pointer gap-1.5 px-3 text-[13px]"
-            >
-                <RefreshCw className={cn("size-4", isLoading && "animate-spin")} aria-hidden="true" />
-                Refresh
-            </Button>
-        </div>
+        <PageHeader
+            title="Dashboard"
+            description="Live operational summary, production outputs, and plant financial metrics."
+            actions={
+                <>
+                    <RangeFilter />
+                    {updatedAt && (
+                        <span className="hidden text-xs text-muted-foreground sm:inline">
+                            Updated {formatTime(updatedAt)}
+                        </span>
+                    )}
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={refresh}
+                        disabled={isLoading}
+                        className="cursor-pointer"
+                    >
+                        <HiOutlineArrowPath className={isLoading ? "animate-spin" : ""} />
+                        <span>Refresh</span>
+                    </Button>
+                </>
+            }
+        />
     );
 };
-
-/** Letterhead like the bills: logo and company on the left, document title and controls on the right, accent rule below. */
-const DashboardHeader = () => (
-    <header>
-        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-            <div className="flex items-start gap-3">
-                <img src={logo} alt="" className="size-11 shrink-0 rounded-md object-contain" />
-                <div className="min-w-0">
-                    <p className="text-xl leading-tight font-bold text-primary">{BRAND.name}</p>
-                    {BRAND.companyName !== BRAND.name && <p className="text-[13px] font-semibold text-foreground">{BRAND.companyName}</p>}
-                    <p className="mt-0.5 text-xs text-muted-foreground">{formatToday()}</p>
-                </div>
-            </div>
-            <div className="flex flex-col gap-1 md:items-end md:text-right">
-                <h1 className="text-lg font-bold tracking-[0.08em] text-foreground uppercase">Dashboard</h1>
-                <p className="text-xs text-muted-foreground">{getFinancialYearLabel()}</p>
-                <div className="mt-1 flex flex-wrap items-center gap-2 md:justify-end">
-                    <RangeFilter />
-                    <RefreshButton />
-                </div>
-            </div>
-        </div>
-        <div className="mt-4 h-0.5 rounded-full bg-primary" aria-hidden="true" />
-    </header>
-);
 
 /**
  * Section order: on a phone the reader sees what needs attention, the headline figures, quick actions, the

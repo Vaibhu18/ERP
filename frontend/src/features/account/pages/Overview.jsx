@@ -14,6 +14,7 @@ import {
     HiOutlineCalendar,
     HiOutlineArrowRight,
     HiOutlineScale,
+    HiOutlineDocumentText,
 } from "react-icons/hi2";
 import { CgSpinner } from "react-icons/cg";
 
@@ -98,15 +99,15 @@ export const Overview = () => {
             .then((list) => {
                 if (!cancelled) setStaffAdvances(list);
             })
-            .catch(() => {});
+            .catch(() => { });
         return () => {
             cancelled = true;
         };
     }, [fetchStaffAdvances]);
 
-    // Top pending debtors (Receivables): customers and employees with an advance, largest first
+    // Top pending debtors (Receivables): customers and parties only, largest first
     const topReceivables = useMemo(() => {
-        const fromCustomers = customers
+        return customers
             .filter((c) => Number(c.receivableAmount || 0) > 0)
             .map((c) => {
                 const isFarmer = c.customerType === "Farmer";
@@ -117,23 +118,24 @@ export const Overview = () => {
                     sub: c.contact,
                     amount: Number(c.receivableAmount || 0),
                 };
-            });
-        const fromEmployees = staffAdvances.map((e) => ({
-            key: `emp-${e._id || e.id}`,
-            kind: "employee",
-            name: e.name,
-            sub: ["Employee advance", e.employeeCode].filter(Boolean).join(" • "),
-            amount: Number(e.advancedAmount || 0),
-        }));
-        return [...fromCustomers, ...fromEmployees].sort((a, b) => b.amount - a.amount).slice(0, 5);
-    }, [customers, staffAdvances]);
+            })
+            .sort((a, b) => b.amount - a.amount)
+            .slice(0, 10);
+    }, [customers]);
+
+    // Top pending staff advances: employees with active advances, largest first
+    const topStaffAdvances = useMemo(() => {
+        return [...staffAdvances]
+            .sort((a, b) => Number(b.advancedAmount || 0) - Number(a.advancedAmount || 0))
+            .slice(0, 10);
+    }, [staffAdvances]);
 
     // Top pending creditors (Payables)
     const topPayables = useMemo(() => {
         return [...customers]
             .filter((c) => Number(c.payableAmount || 0) > 0)
             .sort((a, b) => Number(b.payableAmount || 0) - Number(a.payableAmount || 0))
-            .slice(0, 5);
+            .slice(0, 10);
     }, [customers]);
 
     // Refresh all account data
@@ -183,8 +185,8 @@ export const Overview = () => {
                         ? cust.farmerName
                         : `${cust.companyName || ""}${cust.ownerName ? ` (${cust.ownerName})` : ""}`
                     : other
-                      ? `${other.name} (${other.sub})`
-                      : "Unknown Party";
+                        ? `${other.name} (${other.sub})`
+                        : "Unknown Party";
                 const amount = Number(tx.totalAmount || 0);
 
                 return {
@@ -444,125 +446,172 @@ export const Overview = () => {
             </StatGrid>
 
             {/* QUICK PENDING OUTSTANDINGS PREVIEW CARDS */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {/* Top 5 Pending Receivables */}
-                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex flex-col justify-between">
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between border-b border-border/60 pb-2.5">
-                            <div className="flex items-center gap-2">
-                                <div className="size-7 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                                    <HiOutlineArrowDownCircle className="size-4" />
-                                </div>
-                                <span className="font-bold text-sm text-foreground">Top Pending Receivables</span>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {/* Top Pending Receivables (Customers / Parties) */}
+                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex flex-col h-64">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2.5 shrink-0">
+                        <div className="flex items-center gap-2">
+                            <div className="size-7 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                                <HiOutlineArrowDownCircle className="size-4" />
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => navigate("/accounts/receivable")}
-                                className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-                            >
-                                <span>View All</span>
-                                <HiOutlineArrowRight className="size-3" />
-                            </button>
+                            <span className="font-bold text-sm text-foreground">Top Pending Receivables</span>
                         </div>
+                        <button
+                            type="button"
+                            onClick={() => navigate("/accounts/receivable")}
+                            className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                            <span>View All</span>
+                            <HiOutlineArrowRight className="size-3" />
+                        </button>
+                    </div>
 
+                    <div className="flex-1 overflow-y-auto pr-1 pt-2.5 space-y-2">
                         {topReceivables.length === 0 ? (
-                            <div className="py-6 text-center text-xs text-muted-foreground">
+                            <div className="h-full flex items-center justify-center text-center text-xs text-muted-foreground py-4">
                                 No outstanding receivables found. All dues are clear!
                             </div>
                         ) : (
-                            <div className="space-y-2">
-                                {topReceivables.map((item) => {
-                                    const badge = {
-                                        farmer: { letter: "F", className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
-                                        party: { letter: "P", className: "bg-blue-500/10 text-blue-600 dark:text-blue-400" },
-                                        employee: { letter: "E", className: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
-                                    }[item.kind];
-                                    return (
-                                        <div
-                                            key={item.key}
-                                            onClick={item.kind === "employee" ? () => navigate("/employees?tab=advances") : undefined}
-                                            className={`flex items-center justify-between p-2 rounded-lg bg-muted/40 hover:bg-muted/70 transition-colors ${item.kind === "employee" ? "cursor-pointer" : ""}`}
-                                            title={item.kind === "employee" ? "Open employee advances" : undefined}
-                                        >
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                <span className={`size-6 rounded flex items-center justify-center text-[10px] font-bold ${badge.className}`}>
-                                                    {badge.letter}
-                                                </span>
-                                                <div className="truncate">
-                                                    <div className="text-xs font-semibold text-foreground truncate">{item.name}</div>
-                                                    <div className="text-[10px] text-muted-foreground">{item.sub}</div>
-                                                </div>
-                                            </div>
-                                            <span className="text-xs font-bold text-amber-600 dark:text-amber-400 shrink-0 ml-2">
-                                                {item.amount.toLocaleString("en-IN", {
-                                                    minimumFractionDigits: 2,
-                                                })}
+                            topReceivables.map((item) => {
+                                const badge = {
+                                    farmer: { letter: "F", className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
+                                    party: { letter: "P", className: "bg-blue-500/10 text-blue-600 dark:text-blue-400" },
+                                }[item.kind] || { letter: "P", className: "bg-blue-500/10 text-blue-600 dark:text-blue-400" };
+                                return (
+                                    <div
+                                        key={item.key}
+                                        className="flex items-center justify-between p-2 rounded-lg bg-muted/40 hover:bg-muted/70 transition-colors"
+                                    >
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <span className={`size-6 rounded flex items-center justify-center text-[10px] font-bold shrink-0 ${badge.className}`}>
+                                                {badge.letter}
                                             </span>
+                                            <div className="truncate">
+                                                <div className="text-xs font-semibold text-foreground truncate">{item.name}</div>
+                                                <div className="text-[10px] text-muted-foreground">{item.sub}</div>
+                                            </div>
                                         </div>
-                                    );
-                                })}
-                            </div>
+                                        <span className="text-xs font-bold text-amber-600 dark:text-amber-400 shrink-0 ml-2">
+                                            {item.amount.toLocaleString("en-IN", {
+                                                minimumFractionDigits: 2,
+                                            })}
+                                        </span>
+                                    </div>
+                                );
+                            })
                         )}
                     </div>
                 </div>
 
-                {/* Top 5 Pending Payables */}
-                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex flex-col justify-between">
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between border-b border-border/60 pb-2.5">
-                            <div className="flex items-center gap-2">
-                                <div className="size-7 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
-                                    <HiOutlineArrowUpCircle className="size-4" />
-                                </div>
-                                <span className="font-bold text-sm text-foreground">Top Pending Payables</span>
+                {/* Top Pending Payables */}
+                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex flex-col h-64">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2.5 shrink-0">
+                        <div className="flex items-center gap-2">
+                            <div className="size-7 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                                <HiOutlineArrowUpCircle className="size-4" />
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => navigate("/accounts/payable")}
-                                className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-                            >
-                                <span>View All</span>
-                                <HiOutlineArrowRight className="size-3" />
-                            </button>
+                            <span className="font-bold text-sm text-foreground">Top Pending Payables</span>
                         </div>
+                        <button
+                            type="button"
+                            onClick={() => navigate("/accounts/payable")}
+                            className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                            <span>View All</span>
+                            <HiOutlineArrowRight className="size-3" />
+                        </button>
+                    </div>
 
+                    <div className="flex-1 overflow-y-auto pr-1 pt-2.5 space-y-2">
                         {topPayables.length === 0 ? (
-                            <div className="py-6 text-center text-xs text-muted-foreground">
+                            <div className="h-full flex items-center justify-center text-center text-xs text-muted-foreground py-4">
                                 No outstanding payables found. No pending liabilities!
                             </div>
                         ) : (
-                            <div className="space-y-2">
-                                {topPayables.map((cust) => {
-                                    const isFarmer = cust.customerType === "Farmer";
-                                    const name = isFarmer ? cust.farmerName : cust.companyName || cust.ownerName;
-                                    return (
-                                        <div
-                                            key={cust._id}
-                                            className="flex items-center justify-between p-2 rounded-lg bg-muted/40 hover:bg-muted/70 transition-colors"
-                                        >
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                <span
-                                                    className={`size-6 rounded flex items-center justify-center text-[10px] font-bold ${isFarmer
-                                                        ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                                        : "bg-blue-500/10 text-blue-600 dark:text-blue-400"
-                                                        }`}
-                                                >
-                                                    {isFarmer ? "F" : "P"}
-                                                </span>
-                                                <div className="truncate">
-                                                    <div className="text-xs font-semibold text-foreground truncate">{name}</div>
-                                                    <div className="text-[10px] text-muted-foreground">{cust.contact}</div>
-                                                </div>
-                                            </div>
-                                            <span className="text-xs font-bold text-rose-600 dark:text-rose-400 shrink-0 ml-2">
-                                                {Number(cust.payableAmount || 0).toLocaleString("en-IN", {
-                                                    minimumFractionDigits: 2,
-                                                })}
+                            topPayables.map((cust) => {
+                                const isFarmer = cust.customerType === "Farmer";
+                                const name = isFarmer ? cust.farmerName : cust.companyName || cust.ownerName;
+                                return (
+                                    <div
+                                        key={cust._id}
+                                        className="flex items-center justify-between p-2 rounded-lg bg-muted/40 hover:bg-muted/70 transition-colors"
+                                    >
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <span
+                                                className={`size-6 rounded flex items-center justify-center text-[10px] font-bold shrink-0 ${isFarmer
+                                                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                                    : "bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                                                    }`}
+                                            >
+                                                {isFarmer ? "F" : "P"}
                                             </span>
+                                            <div className="truncate">
+                                                <div className="text-xs font-semibold text-foreground truncate">{name}</div>
+                                                <div className="text-[10px] text-muted-foreground">{cust.contact}</div>
+                                            </div>
                                         </div>
-                                    );
-                                })}
+                                        <span className="text-xs font-bold text-rose-600 dark:text-rose-400 shrink-0 ml-2">
+                                            {Number(cust.payableAmount || 0).toLocaleString("en-IN", {
+                                                minimumFractionDigits: 2,
+                                            })}
+                                        </span>
+                                    </div>
+                                );
+                            })
+                        )}
+                    </div>
+                </div>
+
+                {/* Top Staff Advances (Employee Advances) */}
+                <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex flex-col h-64">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2.5 shrink-0">
+                        <div className="flex items-center gap-2">
+                            <div className="size-7 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                                <HiOutlineUserGroup className="size-4" />
                             </div>
+                            <span className="font-bold text-sm text-foreground">Top Staff Advances</span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => navigate("/employees?tab=advances")}
+                            className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                            <span>View All</span>
+                            <HiOutlineArrowRight className="size-3" />
+                        </button>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto pr-1 pt-2.5 space-y-2">
+                        {topStaffAdvances.length === 0 ? (
+                            <div className="h-full flex items-center justify-center text-center text-xs text-muted-foreground py-4">
+                                No active employee advances. All advances cleared!
+                            </div>
+                        ) : (
+                            topStaffAdvances.map((emp) => (
+                                <div
+                                    key={emp._id || emp.id}
+                                    onClick={() => navigate("/employees?tab=advances")}
+                                    className="flex items-center justify-between p-2 rounded-lg bg-muted/40 hover:bg-muted/70 transition-colors cursor-pointer"
+                                    title="Open employee advances"
+                                >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <span className="size-6 rounded flex items-center justify-center text-[10px] font-bold shrink-0 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                                            E
+                                        </span>
+                                        <div className="truncate">
+                                            <div className="text-xs font-semibold text-foreground truncate">{emp.name}</div>
+                                            <div className="text-[10px] text-muted-foreground">
+                                                {[emp.employeeCode, emp.employeeType || emp.department].filter(Boolean).join(" • ") || "Advance"}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 shrink-0 ml-2">
+                                        {Number(emp.advancedAmount || 0).toLocaleString("en-IN", {
+                                            minimumFractionDigits: 2,
+                                        })}
+                                    </span>
+                                </div>
+                            ))
                         )}
                     </div>
                 </div>
@@ -587,34 +636,115 @@ export const Overview = () => {
                 </div>
 
                 {/* Period Cashflow Movement Bar */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-card border border-border/80 rounded-xl p-3 shadow-2xs">
-                    <div>
-                        <div className="text-[10px] uppercase font-bold text-muted-foreground">Transactions</div>
-                        <div className="text-base font-bold text-foreground">{periodStats.totalTransactions}</div>
-                    </div>
-                    <div>
-                        <div className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400">Total Credits (IN)</div>
-                        <div className="text-base font-bold text-emerald-600 dark:text-emerald-400">
-                            +₹{periodStats.totalCredit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                <div className="rounded-xl border border-border/80 bg-border/60 shadow-2xs overflow-hidden">
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-px">
+                        {/* 1. Transactions Count */}
+                        <div className="bg-card p-3 sm:p-4 flex flex-col justify-between gap-1.5 hover:bg-muted/20 transition-colors">
+                            <div className="flex items-center justify-between gap-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="size-5 sm:size-6 rounded-md bg-muted text-muted-foreground flex items-center justify-center shrink-0">
+                                        <HiOutlineDocumentText className="size-3.5 sm:size-4" />
+                                    </span>
+                                    <span className="text-[10px] sm:text-[11px] font-bold text-muted-foreground uppercase tracking-wider truncate">
+                                        Transactions
+                                    </span>
+                                </div>
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground shrink-0">
+                                    TOTAL
+                                </span>
+                            </div>
+                            <div className="text-sm sm:text-base lg:text-lg font-extrabold tracking-tight text-foreground tabular-nums whitespace-nowrap">
+                                {periodStats.totalTransactions}
+                            </div>
+                            <span className="text-[10px] sm:text-[11px] text-muted-foreground block truncate">
+                                {periodStats.creditCount} in • {periodStats.debitCount} out
+                            </span>
                         </div>
-                    </div>
-                    <div>
-                        <div className="text-[10px] uppercase font-bold text-rose-600 dark:text-rose-400">Total Debits (OUT)</div>
-                        <div className="text-base font-bold text-rose-600 dark:text-rose-400">
-                            -₹{periodStats.totalDebit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+
+                        {/* 2. Total Credits (IN) */}
+                        <div className="bg-card p-3 sm:p-4 flex flex-col justify-between gap-1.5 hover:bg-muted/20 transition-colors">
+                            <div className="flex items-center justify-between gap-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="size-5 sm:size-6 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                                        <HiOutlineArrowDownCircle className="size-3.5 sm:size-4" />
+                                    </span>
+                                    <span className="text-[10px] sm:text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider truncate">
+                                        Credits
+                                    </span>
+                                </div>
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
+                                    IN
+                                </span>
+                            </div>
+                            <div className="text-sm sm:text-base lg:text-lg font-extrabold tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+                                +₹{periodStats.totalCredit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                            </div>
+                            <span className="text-[10px] sm:text-[11px] text-emerald-700/80 dark:text-emerald-400/80 block truncate">
+                                {periodStats.creditCount} {periodStats.creditCount === 1 ? "receipt" : "receipts"}
+                            </span>
                         </div>
-                    </div>
-                    <div>
-                        <div className="text-[10px] uppercase font-bold text-indigo-600 dark:text-indigo-400">Net Flow</div>
-                        <div
-                            className={`text-base font-bold ${periodStats.netCashFlow >= 0
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-rose-600 dark:text-rose-400"
-                                }`}
-                        >
-                            {periodStats.netCashFlow >= 0 ? "+" : "-"}₹{Math.abs(periodStats.netCashFlow).toLocaleString("en-IN", {
-                                minimumFractionDigits: 2,
-                            })}
+
+                        {/* 3. Total Debits (OUT) */}
+                        <div className="bg-card p-3 sm:p-4 flex flex-col justify-between gap-1.5 hover:bg-muted/20 transition-colors">
+                            <div className="flex items-center justify-between gap-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="size-5 sm:size-6 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                                        <HiOutlineArrowUpCircle className="size-3.5 sm:size-4" />
+                                    </span>
+                                    <span className="text-[10px] sm:text-[11px] font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider truncate">
+                                        Debits
+                                    </span>
+                                </div>
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 shrink-0">
+                                    OUT
+                                </span>
+                            </div>
+                            <div className="text-sm sm:text-base lg:text-lg font-extrabold tracking-tight text-rose-600 dark:text-rose-400 tabular-nums whitespace-nowrap">
+                                -₹{periodStats.totalDebit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                            </div>
+                            <span className="text-[10px] sm:text-[11px] text-rose-700/80 dark:text-rose-400/80 block truncate">
+                                {periodStats.debitCount} {periodStats.debitCount === 1 ? "payment" : "payments"}
+                            </span>
+                        </div>
+
+                        {/* 4. Net Cash Flow */}
+                        <div className="bg-card p-3 sm:p-4 flex flex-col justify-between gap-1.5 hover:bg-muted/20 transition-colors">
+                            <div className="flex items-center justify-between gap-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    <span
+                                        className={`size-5 sm:size-6 rounded-md flex items-center justify-center shrink-0 ${periodStats.netCashFlow >= 0
+                                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                            : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                                            }`}
+                                    >
+                                        <HiOutlineScale className="size-3.5 sm:size-4" />
+                                    </span>
+                                    <span className="text-[10px] sm:text-[11px] font-bold text-foreground uppercase tracking-wider truncate">
+                                        Net Flow
+                                    </span>
+                                </div>
+                                <span
+                                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${periodStats.netCashFlow >= 0
+                                        ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                        : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                                        }`}
+                                >
+                                    {periodStats.netCashFlow >= 0 ? "SURPLUS" : "DEFICIT"}
+                                </span>
+                            </div>
+                            <div
+                                className={`text-sm sm:text-base lg:text-lg font-extrabold tracking-tight tabular-nums whitespace-nowrap ${periodStats.netCashFlow >= 0
+                                    ? "text-emerald-600 dark:text-emerald-400"
+                                    : "text-rose-600 dark:text-rose-400"
+                                    }`}
+                            >
+                                {periodStats.netCashFlow >= 0 ? "+" : "-"}₹{Math.abs(periodStats.netCashFlow).toLocaleString("en-IN", {
+                                    minimumFractionDigits: 2,
+                                })}
+                            </div>
+                            <span className="text-[10px] sm:text-[11px] text-muted-foreground block truncate">
+                                Net period movement
+                            </span>
                         </div>
                     </div>
                 </div>
